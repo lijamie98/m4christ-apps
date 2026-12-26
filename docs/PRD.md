@@ -1,0 +1,202 @@
+# M4Christ Mobile App — Product Description Document
+
+| | |
+|---|---|
+| **Status** | Draft v0.4 (media-focused Phase 1, Traditional Chinese UI, consent-based storage limit) |
+| **Date** | 2026-12-25 |
+| **Platform (Phase 1)** | Android (iOS planned later) |
+| **UI Language** | Traditional Chinese (繁體中文) |
+| **Data source** | API docs: `https://api.m4christ.net/docs/` (Swagger UI, spec at `/docs/doc.json` and `/openapi.json`) |
+| **Reference experience** | `https://www.m4christ.net` (認識基督) |
+
+---
+
+## 1. Overview
+
+M4Christ (認識基督) is a ministry website whose mission is "透過分享福音，引導更多人認識耶穌基督並在信仰中成長" ("to share the gospel and help more people know Jesus Christ and grow in faith").
+
+Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experience—sermons, series playlists, testimonies, and event recaps—in a native, phone-first Android app. It also lets members **download sermons as video (SD/HD MP4) or MP3 audio** so they can watch or listen offline while commuting, travelling, or on limited data.
+
+> **Future extensibility:** The website also features **聚會時間 (Meeting Schedule)** and **文章 (Articles)**. Both are **excluded from Phase 1**, but the app's navigation and modular architecture are explicitly designed so they can be added cleanly in a future release.
+
+## 2. Goals and Non-Goals
+
+### Goals
+1. Deliver a native Android experience mirroring the media browsing and playback experience of `www.m4christ.net`.
+2. Let users download sermons as video (SD/HD MP4) or audio only (MP3), store them on the phone, and play them back offline.
+3. Let users configure a **maximum disk space** limit for the app's downloads, blocking over-limit downloads with a clear alert and only auto-cleaning with explicit user consent.
+4. Present the UI in **Traditional Chinese (繁體中文)**, matching the API's native content language.
+5. Structure navigation and feature modules so **聚會時間 (Schedule)** and **文章 (Articles)** can be added in a future phase without major refactoring.
+
+### Non-Goals (Phase 1)
+- **聚會時間 (Schedule)** and **文章 (Articles)** sections (excluded for now; reserved for future extension)
+- Simplified Chinese (簡體中文) or multi-language UI switching (Phase 1 is Traditional Chinese only)
+- User accounts, login, comments, or donations
+- Uploading or editing content (the API is read-only)
+- iOS (planned for Phase 2, so the architecture should allow code sharing)
+- Live streaming
+
+## 3. Target Users
+
+| Persona | Need |
+|---|---|
+| Church member | Re-watch or re-listen to the weekly sermon during the week |
+| Commuter | Listen to sermons as audio with the screen off, often without network |
+| Older member | Large text, simple navigation, clear Traditional Chinese UI |
+| Seeker or newcomer | Browse sermons, testimonies, and ministry introductions |
+
+## 4. Content Source: API Analysis
+
+Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.json` and `/openapi.json`, OpenAPI 3.0.3). The API is the **"M4Christ YouTube API"** (v1.0.0), a read-only gateway in front of a Kotlin YouTube sync server. It needs no authentication. All endpoints are `GET` and use the base URL `https://api.m4christ.net`.
+
+| Endpoint | Returns | Used for |
+|---|---|---|
+| `GET /api/channelSections` | `ChannelSection[]` (type, id, playlist → `PlaylistDetail`) | Home or Videos page layout (rows of playlists) |
+| `GET /api/playlists` | `{ playlists: Playlist[] }` (playlists with ≥ 1 available video) | Playlist browser |
+| `GET /api/playlists/{id}` | `PlaylistDetail` (with `videos[]`) | Playlist detail screen |
+| `GET /api/videos` | `Video[]` | All videos, search, and latest videos |
+
+**`Video` fields:**
+- **Metadata:** `id` (YouTube video ID), `title` (sanitized title, also the on-disk filename stem), `description`, `publishedAt` (`{value: epoch ms, dateOnly, tzShift}`), `available` (whether both SD and HD MP4 files are processed and ready to serve), `playlistName`, `playlistId`.
+- **Thumbnails:** `thumbnail` (`/thumbnail/{playlistId}/{videoId}.jpg`), `thumbnailLow` (`/thumbnail_low/{playlistId}/{videoId}.jpg`) — served from `https://video.m4christ.net`.
+- **Streaming URLs:** `videoUrl` (SD `mp4_low` direct file on `video.m4christ.net`), `videoUrlHd` (HD `mp4` direct file on `video.m4christ.net`).
+- **Download URLs:** `downloadSdUrl` (`/download/sd/{id}`), `downloadHdUrl` (`/download/hd/{id}`), `downloadMp3Url` (`/download/mp3/{id}`) on `m4christ.net` (each responds with HTTP 307 redirecting to the file on `video.m4christ.net` with `Content-Disposition: attachment`).
+
+### Live data snapshot (sampled 2026-12-25)
+| Item | Observed |
+|---|---|
+| `/api/videos` | **416 videos**, with all 5 media URLs populated. 0 have `available = false`. Sorted newest first by `publishedAt`. |
+| `/api/playlists` | **35 playlists** (sermon series such as 聖言與祈禱, plus 見證, 短片, 聚會介紹, and more). |
+| `/api/channelSections` | **8 sections**, about 147 KB. `type` is `singleplaylist` or `multipleplaylists`. |
+| Media delivery | `video.m4christ.net` serves MP4 and MP3 with `Content-Length` and `Accept-Ranges: bytes`, enabling exact pre-download size checks (`HEAD`) and resumable downloads. Sample sizes: ~19.8 MB (MP3), ~73.5 MB (SD MP4). |
+| Thumbnails | Relative paths served from **`https://video.m4christ.net`** (HTTP 200 `image/jpeg`). |
+| Language | Titles and descriptions are in **Traditional Chinese**, matching the app's UI language natively (no script conversion required). |
+| OpenAPI spec | OpenAPI 3.0.3 with full descriptions and response schemas linked under `content.application/json.schema`. |
+
+### Remaining gaps & notes
+| # | Item | Impact |
+|---|---|---|
+| G1 | ~~No media file URL~~ **Resolved** | `videoUrl`, `videoUrlHd`, `downloadSdUrl`, `downloadHdUrl`, and `downloadMp3Url` are live in the API. |
+| G2 | No endpoint for **聚會時間 (Schedule)** | **Deferred** — excluded from Phase 1; an endpoint can be added when extending the app later. |
+| G3 | No endpoint for **文章 (Articles)** | **Deferred** — excluded from Phase 1; an endpoint can be added when extending the app later. |
+| G4 | No pagination or search parameters on `/api/videos` (~1 MB payload) | The app downloads the full list, caches it in Room, refreshes with ETag/If-Modified-Since if supported, and searches on the phone. |
+| G5 | No `duration` or `sizeBytes` fields in JSON | The app fetches exact file size via an HTTP `HEAD` request (following 307 redirect) before starting a download; duration is read from the media file once loaded. |
+| G6 | ~~No localisation (cn/tw)~~ **Not needed in Phase 1** | Both the app UI and API content are Traditional Chinese (繁體中文). |
+
+## 5. Functional Requirements
+
+### 5.1 Navigation (extensible design)
+- Phase 1 bottom navigation bar (3 tabs): **首頁 (Home) · 影音 (Media) · 下載 (Downloads)**.
+- **搜尋 (Search)** and **設定 (Settings)** are accessible from the top app bar.
+- Using 3 primary tabs in Phase 1 leaves 2 natural slots in Material 3's 3–5 tab navigation bar for adding **聚會時間 (Schedule)** and **文章 (Articles)** in a future release without redesigning navigation.
+
+### 5.2 Home (首頁)
+- **FR-H1:** Show the ministry brand header ("認識基督") and mission statement mirroring the website landing page, with quick-entry cards for Media (影音) and Downloads (下載). The card layout should be modular so **聚會時間** and **文章** cards can be inserted later.
+- **FR-H2:** Show a **最新影音 (Latest)** row with the newest videos sorted by `publishedAt`, plus featured channel sections.
+
+### 5.3 Media / Videos (影音)
+- **FR-V1:** Show channel sections from `/api/channelSections` as horizontal rows of video cards.
+- **FR-V2:** A playlist list (`/api/playlists`) and a playlist detail screen (`/api/playlists/{id}`).
+- **FR-V3:** Each video card shows the thumbnail (`thumbnailLow` in lists, `thumbnail` on the detail screen), title, and publish date.
+- **FR-V4:** Hide videos where `available = false`, or show them disabled.
+- **FR-V5:** Search by title and description on the phone (because of gap G4).
+- **FR-V6:** Pull to refresh. Cached data is shown when offline.
+- **FR-V7:** The video detail screen has a **Play** button (streaming) and a **Download** button with a Video or Audio (MP3) choice.
+
+### 5.4 Streaming playback
+- **FR-P1:** Stream online playback directly with **Media3 / ExoPlayer** using `videoUrl` (SD, default on cellular) and `videoUrlHd` (HD, optional toggle or default on Wi-Fi).
+- **FR-P2:** Allow streaming audio-only (`downloadMp3Url`) with background playback and lock-screen controls.
+- **FR-P3:** If the video or audio is already downloaded locally, play from disk automatically instead of using network data.
+
+### 5.5 Downloads
+- **FR-D1:** The user picks a format: **Video SD** (`downloadSdUrl`), **Video HD** (`downloadHdUrl`), or **Audio MP3** (`downloadMp3Url`). The download client must follow HTTP 307 redirects.
+- **FR-D2:** Downloads run in the background (Android WorkManager or foreground service). They show progress in a notification and can be paused, resumed (using HTTP `Range` requests, supported via `Accept-Ranges: bytes`), and cancelled.
+- **FR-D3:** Interrupted downloads resume automatically when network returns. There is an option for **Wi-Fi only** downloads.
+- **FR-D4:** Files are stored in **app-private storage**, so no storage permission is needed and files are removed when the app is uninstalled.
+- **FR-D5:** The Downloads screen lists items grouped by Video and Audio. It shows size and date, and supports swipe to delete and multi-select delete.
+- **FR-D6:** Download an entire playlist (optional, P2).
+
+### 5.6 Offline playback
+- **FR-O1:** Play downloaded video and audio with **Media3 / ExoPlayer**, with no network needed.
+- **FR-O2:** Audio keeps playing in the background with the screen locked. Lock-screen and notification media controls are available, plus Bluetooth and headset controls.
+- **FR-O3:** The app remembers where you stopped in each item and resumes from there.
+- **FR-O4:** Playback speed from 0.75× to 2×, and ±15 s skip.
+- **FR-O5:** A sleep timer (P2).
+
+### 5.7 Storage limit (configurable)
+- **FR-S1:** Settings → **儲存空間上限 (Storage limit)**, chosen from presets (500 MB, 1 GB, 2 GB, 5 GB, 10 GB, 無限制 / Unlimited) or a custom value. Default: **2 GB**.
+- **FR-S2:** The settings screen shows a usage bar: *used / limit*, split into Video (影片), Audio (音訊), and Cache (快取).
+- **FR-S3:** Before a download starts, the app resolves the exact file size via an HTTP `HEAD` request (`Content-Length` after following the 307 redirect) and checks *current usage + file size ≤ limit*, as well as verifying the phone has enough free space.
+- **FR-S4 (Block first, alert user, consent-based auto-clean):**
+  - If a requested download would exceed the storage limit, the app **first blocks the download** and **alerts the user** with a clear dialog showing the file size, current usage, and how much space needs to be freed.
+  - From the alert dialog, the user is offered clear choices:
+    1. **Auto-clean with consent:** preview the **least recently played** downloaded file(s) to be removed so the new file fits, and only delete them and proceed once the user explicitly consents.
+    2. **Manage downloads manually:** open the Downloads screen to pick items to delete.
+    3. **Adjust storage limit:** open Storage Settings to raise the limit.
+  - Optionally, the user may enable a **consent-based auto-clean** toggle in Settings (off by default, requiring explicit consent confirmation when turned on) so future over-limit downloads can automatically remove the least recently played items and show a brief notification of what was cleaned. The app **never** deletes user downloads silently without prior consent.
+- **FR-S5:** If the user lowers the storage limit below current usage, the app alerts the user and offers to either manually select items to delete or consent to cleaning the least recently played items. It never deletes items silently.
+- **FR-S6:** The thumbnail and API cache counts toward the limit or has its own cap (default 100 MB), with a "清除快取 (Clear cache)" action.
+- **FR-S7:** The usage total is based on the actual size of files on disk, recalculated when the app starts.
+
+### 5.8 Future Extensibility: Schedule (聚會時間) & Articles (文章)
+While **聚會時間 (Schedule)** and **文章 (Articles)** are out of scope for Phase 1, the app should be designed to add them with minimal rework:
+- **Navigation slots:** Keep the Phase 1 bottom navigation to 3 destinations (`首頁`, `影音`, `下載`) so `聚會時間` and `文章` can be added as top-level tabs later.
+- **Feature-modular architecture:** Organize the codebase into independent feature modules/packages (`home`, `media`, `downloads`, `settings`) sharing common core networking, database, and UI theme layers, allowing future `schedule` and `articles` modules to plug in cleanly.
+- **Composable Home feed:** Build the Home screen from pluggable section/card blocks so Schedule and Articles cards can be added once their data sources (API endpoints or web content) are ready.
+
+### 5.9 Settings (設定)
+Storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
+
+## 6. Non-Functional Requirements
+
+| Area | Requirement |
+|---|---|
+| Language | All UI text, navigation labels, dialogs, notifications, and date formats are in **Traditional Chinese (繁體中文)**. |
+| Compatibility | Android 8.0 (API 26) or later. Target the latest SDK required by the Play Store. |
+| Performance | Cold start under 2 s. The first content list appears in under 1.5 s from cache. |
+| Offline | Everything the user has already viewed or downloaded works with no network. |
+| Accessibility | Supports dynamic font size, TalkBack labels (in Traditional Chinese), and minimum 48 dp touch targets. |
+| Privacy | No login. Only anonymous analytics, if any, matching the website's `/stats`. No personal data collected. |
+| Battery and data | Downloads respect the Wi-Fi-only setting and Android's Doze mode. |
+| Visual design | Follows the website's brand colours and typography. Supports dark mode. |
+
+## 7. Proposed Technical Approach (Android)
+
+- **Language and UI:** Kotlin + Jetpack Compose with Material 3
+- **Architecture:** MVVM, Repository pattern, Hilt for dependency injection, organized into independent feature packages/modules (`home`, `media`, `downloads`, `settings`) so future `schedule` and `articles` features can be added cleanly
+- **Networking:** Retrofit/Ktor + kotlinx.serialization, with the client generated from `openapi.json`
+- **Cache and database:** Room, for API cache, download records, and playback positions (including `lastPlayedAt` to support least-recently-played cleanup)
+- **Images:** Coil
+- **Downloads:** WorkManager + Media3 `DownloadManager`
+- **Playback:** Media3 ExoPlayer + `MediaSessionService` for background audio
+- **Settings:** DataStore
+- **Future iOS:** Consider Kotlin Multiplatform for the data, network, and storage layers
+
+## 8. Media Delivery & Policy Notes
+
+All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `https://video.m4christ.net` and exposed directly through the API.
+- **Google Play & YouTube compliance:** Because the app streams and downloads the ministry's own hosted files directly from `video.m4christ.net` rather than extracting from YouTube, there is no YouTube ToS or Google Play policy conflict.
+- **Redirects & Range requests:** Download URLs on `m4christ.net/download/...` return HTTP 307 redirects to `video.m4christ.net` with `Content-Length` and `Accept-Ranges: bytes`. The HTTP client should follow redirects and support byte-range resumption.
+- **Bandwidth & caching:** Confirm that `video.m4christ.net` is sized for mobile download traffic and sends appropriate `Cache-Control` headers for thumbnails.
+
+## 9. Release Plan
+
+| Phase | Scope |
+|---|---|
+| **1.0 MVP** | Traditional Chinese UI; Home, Media (channel sections, playlists, video detail, local search), ExoPlayer SD/HD streaming, downloads (SD/HD MP4 & MP3), offline playback with background audio, configurable storage limit (block + alert + consent-based auto-clean), Settings |
+| **1.1** | Playlist batch download, sleep timer, streaming audio-only mode |
+| **1.2 (Extension)** | Add **聚會時間 (Schedule)** and **文章 (Articles)** (native screens once API endpoints are available) |
+| **2.0** | iOS app (and optional additional UI languages if needed) |
+
+## 10. Success Metrics
+- Weekly active users, and the share of members who install the app
+- Number of sermons played (streamed or offline) per user per week
+- Download success rate of at least 98%. Crash-free sessions of at least 99.5%.
+- Play Store rating of at least 4.5
+
+## 11. Open Questions
+1. Confirm the default storage limit (currently proposed as **2 GB**).
+2. For consent-based auto-clean, should the app ask for consent each time the limit is reached, or also offer an opt-in "remember my consent" toggle in Settings?
+3. Is there a brand guide (logo, colours, fonts) for the app?
+4. Who publishes the app (Play Console organisation account) and maintains it?
+5. Can `/api/videos` support ETag or pagination as the catalogue grows (G4), and should `video.m4christ.net` add `Cache-Control` headers for thumbnails?

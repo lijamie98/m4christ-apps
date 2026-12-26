@@ -1,0 +1,188 @@
+# M4Christ Android App — Implementation Roadmap
+
+| | |
+|---|---|
+| **Status** | Draft v0.1 (ready for review & finalization) |
+| **Date** | 2026-12-25 |
+| **Source PRD** | [docs/PRD.md](./PRD.md) (Draft v0.4) |
+| **Target Release** | Phase 1.0 Android MVP (Traditional Chinese UI) |
+
+---
+
+## 1. Proposed Defaults & Engineering Decisions
+
+Confirm or adjust these before starting Milestone 1:
+
+| Decision | Proposed Default | Notes |
+|---|---|---|
+| **Repository layout** | `android/` subdirectory | Keeps repo root clean for future `ios/` or Kotlin Multiplatform shared modules (Phase 2.0). |
+| **Application ID / Namespace** | `net.m4christ.app` | Confirm with the Play Console organization account owner. |
+| **SDK Targets** | `minSdk = 26` (Android 8.0), `compileSdk` / `targetSdk` = latest Play Store requirement (API 35+) | Matches PRD §6. |
+| **UI Language** | Traditional Chinese (`zh-TW` / `values`) only in Phase 1 | Matches API content natively. |
+| **Storage Limit Defaults** | 2 GB download limit; 100 MB thumbnail/API cache cap | Configurable in Settings (`FR-S1`, `FR-S6`). |
+| **Auto-Clean Consent UX** | Block & alert every time by default; optional opt-in Settings toggle requiring explicit consent confirmation | Never deletes user downloads silently (`FR-S4`, `FR-S5`). |
+| **Visual Theme** | Material 3 (Light + Dark) inspired by `www.m4christ.net` | Easy to swap in final brand colors, typography, and app icon once confirmed. |
+| **Dependency Injection & Networking** | Hilt + Retrofit/OkHttp (or Ktor) + `kotlinx.serialization` | OkHttp makes HTTP 307 redirect following, `HEAD` `Content-Length` checks, and `Range` headers straightforward. |
+
+---
+
+## 2. Target Architecture (Extensible for Phase 1.2)
+
+Organize `android/` into clean core and feature layers so **聚會時間 (Schedule)** and **文章 (Articles)** can be plugged in later without refactoring navigation or shared infrastructure:
+
+```text
+android/
+├── app/                      # MainActivity, NavHost (3 tabs now, 2 slots reserved), Hilt app, theme
+├── core/
+│   ├── model/                # Domain models (Video, Playlist, ChannelSection, DownloadItem, StorageUsage)
+│   ├── network/              # M4Christ API client (from openapi.json), thumbnail URL resolver, HEAD size prober
+│   ├── database/             # Room DB: cached catalog, download records, playback positions (with lastPlayedAt)
+│   ├── datastore/            # User preferences (storage limit, auto-clean consent, Wi-Fi-only, default format)
+│   ├── storage/              # Disk usage scanner, quota enforcement, LRU eviction preview & consent engine
+│   ├── player/               # Media3 ExoPlayer, MediaSessionService, local-first playback resolver
+│   └── ui/                   # Material 3 theme, shared cards, loading/offline states, accessibility helpers
+└── feature/
+    ├── home/                 # 首頁 — modular feed (header, quick-entry cards, latest, featured sections)
+    ├── media/                # 影音 — channel sections, playlists, playlist detail, local search, video detail
+    ├── downloads/            # 下載 — Video/Audio tabs, active progress, swipe & multi-select delete
+    └── settings/             # 設定 — storage limit & usage bar, auto-clean consent, Wi-Fi-only, cache, About
+    # Future Phase 1.2:
+    # ├── schedule/           # 聚會時間
+    # └── articles/           # 文章
+```
+
+*(Note: Core and feature boundaries can start as clean Gradle modules or strongly separated packages inside `app/`—multi-module is preferred if build times stay fast.)*
+
+---
+
+## 3. Phase 1.0 MVP Milestones
+
+### Milestone 0 — Finalize Decisions (Review Gate)
+- [ ] Review and confirm the proposed defaults in Section 1.
+- [ ] Inspect live OpenAPI schema (`https://api.m4christ.net/openapi.json`) and sample brand colors from `https://www.m4christ.net`.
+- [ ] Approve this roadmap to begin implementation.
+
+### Milestone 1 — Project Scaffolding & Navigation Shell
+**Goal:** A building, runnable Compose Material 3 app with the extensible navigation skeleton and Traditional Chinese strings.
+- [ ] Scaffold `android/` Gradle project (Kotlin, Jetpack Compose, Material 3, Version Catalog `libs.versions.toml`, Hilt).
+- [ ] Set up Material 3 theme with light/dark color schemes and accessible typography (respecting system font scale for older members).
+- [ ] Implement top-level navigation:
+  - Bottom navigation bar with 3 Phase 1 tabs: **首頁 (Home)** · **影音 (Media)** · **下載 (Downloads)** (reserving 2 slots for Phase 1.2).
+  - Top app bar actions for **搜尋 (Search)** and **設定 (Settings)**.
+- [ ] Add placeholder screens and verify clean build + launch on emulator/device.
+
+**Exit criteria:** App installs and launches cleanly with 3-tab navigation, dark mode support, and zero build warnings/errors.
+
+---
+
+### Milestone 2 — API Client, Room Cache & Offline-First Data Layer
+**Goal:** Reliable offline-first catalog fetching, caching, and fast on-device search.
+- [ ] Implement API DTOs & endpoints from `https://api.m4christ.net/openapi.json`:
+  - `GET /api/channelSections`
+  - `GET /api/playlists`
+  - `GET /api/playlists/{id}`
+  - `GET /api/videos`
+- [ ] Resolve relative thumbnail URLs (`thumbnail`, `thumbnailLow`) against `https://video.m4christ.net` and configure Coil with bounded disk cache (default 100 MB, `FR-S6`).
+- [ ] Define Room database entities & DAOs:
+  - Cached videos, playlists, and channel sections (preserving sort order and `available` flag).
+  - Download records (`videoId`, format `SD/HD/MP3`, local file path, `sizeBytes`, status, progress, `downloadedAt`, `lastPlayedAt`).
+  - Playback progress (`videoId`, `positionMs`, `durationMs`, `lastPlayedAt`).
+- [ ] Implement DataStore preferences for storage limit, auto-clean consent toggle, Wi-Fi-only downloads, and default download format/quality.
+- [ ] Implement offline-first repositories with pull-to-refresh, ETag/conditional request support (if served), and fast local title/description search (`FR-V5`, `FR-V6`).
+- [ ] Write unit tests for JSON deserialization, Room caching, and local search.
+
+**Exit criteria:** Catalog loads from cache on cold start without network; local search returns matches across all cached videos; unit tests pass.
+
+---
+
+### Milestone 3 — Media3 Streaming & Offline Playback Engine
+**Goal:** Seamless video and background audio playback with local-first resolution.
+- [ ] Set up Media3 `ExoPlayer` and `MediaSessionService` for background audio with lock-screen, notification, and Bluetooth/headset controls (`FR-O2`).
+- [ ] Implement local-first playback resolver: automatically play from disk when the requested video or audio is downloaded locally (`FR-P3`).
+- [ ] Support SD (`videoUrl`) / HD (`videoUrlHd`) streaming selection (`FR-P1`).
+- [ ] Persist and restore playback position per item and update `lastPlayedAt` (`FR-O3`).
+- [ ] Implement player controls: play/pause, seek bar, `0.75×`–`2×` playback speed, `±15 s` skip, fullscreen video toggle, and mini-player bar (`FR-O4`).
+
+**Exit criteria:** Video streams smoothly in SD/HD, downloaded files play in airplane mode, background audio continues with screen locked, and resume position persists across restarts.
+
+---
+
+### Milestone 4 — Downloads & Consent-Based Storage Limit Engine
+**Goal:** Resumable background downloads governed by a strict, transparent, consent-based storage limit.
+- [ ] Implement HTTP `HEAD` size probe following HTTP `307` redirects on `downloadSdUrl`, `downloadHdUrl`, and `downloadMp3Url` to resolve exact `Content-Length` (`FR-S3`).
+- [ ] Implement `StorageManager`:
+  - Recalculate real disk usage on startup across downloaded videos, downloaded audio, and app cache (`FR-S7`).
+  - Verify both `currentUsage + fileSize <= userLimit` and sufficient device free space before starting any download (`FR-S3`).
+  - Compute least-recently-played (LRU) eviction candidate list using `lastPlayedAt` (`FR-S4`).
+- [ ] Implement **Block-First & Consent Flow** (`FR-S4`, `FR-S5`):
+  - Block over-limit downloads and present an alert showing file size, current usage, and needed space, offering:
+    1. Preview LRU files to delete and proceed only after explicit user consent.
+    2. Open Downloads screen to manage manually.
+    3. Open Storage Settings to raise the limit.
+  - Support optional opt-in Settings toggle (off by default, with explicit consent dialog when enabled) that cleans LRU items with a brief notification.
+  - When the user lowers the storage limit below current usage, prompt for manual deletion or consented LRU cleanup (never silent deletion).
+- [ ] Implement background download execution (WorkManager + Media3 `DownloadManager` or resumable OkHttp downloader with `Accept-Ranges: bytes`):
+  - Store files in app-private storage (no storage permissions needed, `FR-D4`).
+  - Show progress notification; support pause, resume, cancel, auto-resume on reconnect, and Wi-Fi-only constraint (`FR-D2`, `FR-D3`).
+- [ ] Write unit tests covering quota checks, device-space checks, LRU selection order, consent state transitions, and limit-lowering flows.
+
+**Exit criteria:** Downloads handle 307 redirects, pause/resume reliably, respect Wi-Fi-only, and strictly enforce the consent-based storage limit with full unit test coverage.
+
+---
+
+### Milestone 5 — Traditional Chinese UI Screens (Phase 1.0 MVP)
+**Goal:** Complete, accessible, phone-first Traditional Chinese UI for all Phase 1 flows.
+- [ ] **首頁 (Home)** (`FR-H1`, `FR-H2`):
+  - Modular composable feed: ministry brand header ("認識基督") & mission card, quick-entry cards (影音, 下載 — ready for future 聚會時間 & 文章 cards), **最新影音 (Latest)** horizontal row, and featured channel sections.
+- [ ] **影音 (Media)** (`FR-V1`–`FR-V7`):
+  - Channel section horizontal rows (`thumbnailLow`, title, publish date).
+  - Playlist browser & playlist detail screen.
+  - Hide or disable items where `available = false`.
+  - Pull-to-refresh and clear offline banner when showing cached data.
+  - Local search screen (by title & description).
+  - Video detail screen (`thumbnail`, full title/description, publish date, Play button, Download button with SD / HD / MP3 format picker and size display).
+- [ ] **下載 (Downloads)** (`FR-D5`):
+  - Grouped by **影片 (Video)** and **音訊 (Audio)**, showing file size, download date, and active download progress/pause/cancel controls.
+  - Swipe-to-delete and multi-select delete with confirmation.
+- [ ] **設定 (Settings)** (`FR-S1`, `FR-S2`, `FR-S6`, §5.9):
+  - Storage usage bar (*used / limit*) split into **影片**, **音訊**, and **快取**.
+  - Storage limit selector (500 MB, 1 GB, 2 GB, 5 GB, 10 GB, 無限制, custom).
+  - Consent-based auto-clean toggle (off by default, consent confirmation dialog).
+  - Wi-Fi-only downloads toggle, default download format/quality, **清除快取 (Clear cache)** action, and **關於 (About)** section with version and `www.m4christ.net` link.
+
+**Exit criteria:** All PRD §5 functional requirements for Phase 1.0 are implemented in Traditional Chinese with no hardcoded English UI strings.
+
+---
+
+### Milestone 6 — Verification, Performance & Accessibility
+**Goal:** Validate real-world reliability, performance budgets, and usability for all target personas.
+- [ ] Verify performance budgets (§6): cold start < 2 s; cached list visible in < 1.5 s.
+- [ ] Accessibility pass: test with 130%–200% system font scale (older member persona), verify Traditional Chinese TalkBack content descriptions, and confirm ≥ 48 dp touch targets.
+- [ ] End-to-end emulator/device testing:
+  - Cold start online & offline (airplane mode).
+  - Stream SD & HD video; switch to local playback once downloaded.
+  - Download SD MP4, HD MP4, and MP3 across 307 redirects; test pause, resume, network drop/recovery, and Wi-Fi-only mode.
+  - Background audio playback with screen locked and notification/headset controls.
+  - Trigger storage limit block dialog, test LRU consent preview, manual delete, raising limit, and lowering limit below usage.
+- [ ] Review Compose Previews and screenshots across light/dark modes and font sizes.
+
+**Exit criteria:** All E2E journeys pass on emulator/device with no crashes or UI clipping.
+
+---
+
+### Milestone 7 — Play Store Release Prep (v1.0)
+- [ ] Finalize app icon, adaptive icon layers, and splash screen.
+- [ ] Configure R8/ProGuard shrinking & serialization/Media3 keep rules.
+- [ ] Configure release signing (keystore kept outside git).
+- [ ] Prepare Play Store assets (Traditional Chinese title, description, screenshots) and Privacy Policy (no login / no personal data collected).
+- [ ] Build signed AAB and publish to Google Play Internal Testing track.
+
+---
+
+## 4. Post-MVP Roadmap (from PRD §9)
+
+| Phase | Planned Scope |
+|---|---|
+| **1.1** | Playlist batch download (`FR-D6`), sleep timer (`FR-O5`), streaming audio-only mode (`FR-P2`) |
+| **1.2 (Extension)** | Plug in `feature/schedule` (**聚會時間**) and `feature/articles` (**文章**) as tabs 4 & 5 and Home feed cards once backend endpoints are ready |
+| **2.0** | iOS app (potentially sharing data/network/storage logic via Kotlin Multiplatform) and optional additional UI languages |
