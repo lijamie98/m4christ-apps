@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.5 (media-focused Phase 1, Traditional & Simplified Chinese UI switching, consent-based storage limit) |
+| **Status** | Draft v0.6 (incorporating PRD review Issue #1: budget-device performance, hide unavailable videos, confirmed non-goals) |
 | **Date** | 2026-12-25 |
 | **Platform (Phase 1)** | Android (iOS planned later) |
 | **UI Language** | Simplified Chinese (简体中文, default) & Traditional Chinese (繁體中文) UI switching (UI labels only) |
@@ -27,14 +27,18 @@ Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experienc
 3. Let users configure a **maximum disk space** limit for the app's downloads, blocking over-limit downloads with a clear alert and only auto-cleaning with explicit user consent.
 4. Support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** UI switching in Settings (UI labels only; API titles and descriptions remain as returned).
 5. Structure navigation and feature modules so **聚會時間 (Schedule)** and **文章 (Articles)** can be added in a future phase without major refactoring.
+6. Deliver fast, lightweight, reliable performance on **budget Android smartphones (~$200 USD class)** with modest CPU, RAM, and storage—not just flagship phones.
 
-### Non-Goals (Phase 1)
+### Non-Goals
+**Explicitly out of scope (by design for the user-facing app):**
+- **User accounts, login, comments, or donations** — the ministry does not maintain user accounts or registration; excluding these avoids unnecessary backend/data-tracking complexity and protects user privacy.
+- **Uploading or editing content** — the user-facing mobile app is strictly read-only for safety; content management belongs in YouTube Studio or a separate admin tool.
+- **Live streaming** — excluded to avoid expensive live-streaming infrastructure.
+
+**Deferred beyond Phase 1:**
 - **聚會時間 (Schedule)** and **文章 (Articles)** sections (excluded for now; reserved for future extension)
 - Converting API content (video titles/descriptions) between Traditional and Simplified Chinese, or supporting additional languages beyond Chinese (e.g., English) in Phase 1
-- User accounts, login, comments, or donations
-- Uploading or editing content (the API is read-only)
 - iOS (planned for Phase 2, so the architecture should allow code sharing)
-- Live streaming
 
 ## 3. Target Users
 
@@ -98,7 +102,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 - **FR-V1:** Show channel sections from `/api/channelSections` as horizontal rows of video cards.
 - **FR-V2:** A playlist list (`/api/playlists`) and a playlist detail screen (`/api/playlists/{id}`).
 - **FR-V3:** Each video card shows the thumbnail (`thumbnailLow` in lists, `thumbnail` on the detail screen), title, and publish date.
-- **FR-V4:** Hide videos where `available = false`, or show them disabled.
+- **FR-V4:** Completely hide videos where `available = false` (do not display disabled cards or unavailable placeholders in the UI).
 - **FR-V5:** Search by title and description on the phone (because of gap G4).
 - **FR-V6:** Pull to refresh. Cached data is shown when offline.
 - **FR-V7:** The video detail screen has a **Play** button (streaming) and a **Download** button with a Video or Audio (MP3) choice.
@@ -152,8 +156,8 @@ UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文 �
 | Area | Requirement |
 |---|---|
 | Language | All UI text, navigation labels, dialogs, notifications, and date formats support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** switching (UI labels only; API content remains in its native Traditional Chinese). |
-| Compatibility | Android 8.0 (API 26) or later. Target the latest SDK required by the Play Store. |
-| Performance | Cold start under 2 s. The first content list appears in under 1.5 s from cache. |
+| Compatibility & Target Hardware | Android 8.0 (API 26) or later; target the latest SDK required by the Play Store. **Primary hardware baseline: budget smartphones (~$200 USD class, e.g., 3–4 GB RAM, entry-level SoC, modest storage).** |
+| Performance & Memory | **Budget-device first:** Cold start under 2 s and first cached content list visible in under 1.5 s on ~$200 USD hardware. Smooth list scrolling without frame drops (use `thumbnailLow` downsampled to view size, lightweight UI with no heavy blurs/overdraw, stable list keys, and indexed/FTS Room queries). Keep RAM usage low (bounded image memory cache, timely ExoPlayer resource release) and keep APK size lean. |
 | Offline | Everything the user has already viewed or downloaded works with no network. |
 | Accessibility | Supports dynamic font size, TalkBack labels (in the selected UI language), and minimum 48 dp touch targets. |
 | Privacy | No login. Only anonymous analytics, if any, matching the website's `/stats`. No personal data collected. |
@@ -162,13 +166,13 @@ UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文 �
 
 ## 7. Proposed Technical Approach (Android)
 
-- **Language and UI:** Kotlin + Jetpack Compose with Material 3
+- **Language and UI:** Kotlin + Jetpack Compose with Material 3 (lightweight layouts, stable immutable UI state, Baseline Profiles, and R8 optimization for smooth performance on budget devices)
 - **Architecture:** MVVM, Repository pattern, Hilt for dependency injection, organized into independent feature packages/modules (`home`, `media`, `downloads`, `settings`) so future `schedule` and `articles` features can be added cleanly
-- **Networking:** Retrofit/Ktor + kotlinx.serialization, with the client generated from `openapi.json`
-- **Cache and database:** Room, for API cache, download records, and playback positions (including `lastPlayedAt` to support least-recently-played cleanup)
-- **Images:** Coil
+- **Networking:** Retrofit/Ktor + kotlinx.serialization (streaming JSON parsing to avoid memory spikes on low-RAM phones), with the client generated from `openapi.json`
+- **Cache and database:** Room, for API cache, indexed/FTS local search, download records, and playback positions (including `lastPlayedAt` to support least-recently-played cleanup)
+- **Images:** Coil configured with exact-size downsampling (`thumbnailLow` in lists), bounded memory cache, and bounded disk cache (100 MB default)
 - **Downloads:** WorkManager + Media3 `DownloadManager`
-- **Playback:** Media3 ExoPlayer + `MediaSessionService` for background audio
+- **Playback:** Media3 ExoPlayer + `MediaSessionService` for background audio (tuned buffer sizes and prompt lifecycle cleanup for low-RAM devices)
 - **Settings:** DataStore
 - **Future iOS:** Consider Kotlin Multiplatform for the data, network, and storage layers
 
@@ -191,7 +195,7 @@ All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `
 ## 10. Success Metrics
 - Weekly active users, and the share of members who install the app
 - Number of sermons played (streamed or offline) per user per week
-- Download success rate of at least 98%. Crash-free sessions of at least 99.5%.
+- Download success rate of at least 98%. Crash-free sessions of at least 99.5% and ANR rate under 0.3% (including on budget ~$200 USD Android devices).
 - Play Store rating of at least 4.5
 
 ## 11. Open Questions

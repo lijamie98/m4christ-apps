@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.1 (ready for review & finalization) |
+| **Status** | Draft v0.2 (updated with PRD review Issue #1 feedback) |
 | **Date** | 2026-12-25 |
-| **Source PRD** | [docs/PRD.md](./PRD.md) (Draft v0.5) |
-| **Target Release** | Phase 1.0 Android MVP (Traditional & Simplified Chinese UI switching) |
+| **Source PRD** | [docs/PRD.md](./PRD.md) (Draft v0.6) |
+| **Target Release** | Phase 1.0 Android MVP (Simplified & Traditional Chinese UI switching, budget-device optimized) |
 
 ---
 
@@ -18,6 +18,7 @@ Confirm or adjust these before starting Milestone 1:
 | **Repository layout** | `android/` subdirectory | Keeps repo root clean for future `ios/` or Kotlin Multiplatform shared modules (Phase 2.0). |
 | **Application ID / Namespace** | `net.m4christ.app` | Confirm with the Play Console organization account owner. |
 | **SDK Targets** | `minSdk = 26` (Android 8.0), `compileSdk` / `targetSdk` = latest Play Store requirement (API 35+) | Matches PRD §6. |
+| **Performance & Hardware Baseline** | **Confirmed:** Budget Android smartphones (~$200 USD class, 3–4 GB RAM, entry-level SoC, modest storage) | Design and benchmark for low-end devices first: Baseline Profiles, R8 minification, streaming JSON parsing, indexed Room queries, `thumbnailLow` downsampling, minimal Compose recomposition, no heavy blur/overdraw effects, lean APK. |
 | **UI Language** | **Confirmed:** Simplified Chinese (简体中文, default) & Traditional Chinese (繁體中文) UI switching (UI labels only; API content kept as-is) | Implemented via Android string resources (`values` / `values-zh-rCN` as Simplified Chinese default, `values-zh-rTW` for Traditional Chinese) + per-app locale switching (`AppCompatDelegate.setApplicationLocales`). |
 | **Storage Limit Defaults** | **Confirmed:** 2 GB download limit on app initialization; 100 MB thumbnail/API cache cap | Configurable in Settings (`FR-S1`, `FR-S6`). |
 | **Auto-Clean Consent UX** | Block & alert every time by default; optional opt-in Settings toggle requiring explicit consent confirmation | Never deletes user downloads silently (`FR-S4`, `FR-S5`). |
@@ -64,9 +65,9 @@ android/
 
 ### Milestone 1 — Project Scaffolding & Navigation Shell
 **Goal:** A building, runnable Compose Material 3 app with the extensible navigation skeleton and Traditional/Simplified Chinese string resources.
-- [ ] Scaffold `android/` Gradle project (Kotlin, Jetpack Compose, Material 3, Version Catalog `libs.versions.toml`, Hilt).
+- [ ] Scaffold `android/` Gradle project (Kotlin, Jetpack Compose, Material 3, Version Catalog `libs.versions.toml`, Hilt) with lean dependency footprint and R8/Baseline Profile readiness for budget phones.
 - [ ] Set up localized string resources (`values` / `values-zh-rCN` as Simplified Chinese default, `values-zh-rTW` for Traditional Chinese) and Android per-app locale switching (`AppCompatDelegate.setApplicationLocales`).
-- [ ] Set up Material 3 theme with light/dark color schemes and accessible typography (respecting system font scale for older members).
+- [ ] Set up lightweight Material 3 theme with light/dark color schemes and accessible typography (respecting system font scale for older members; avoid heavy blurs, translucent overlays, and unnecessary overdraw).
 - [ ] Implement top-level navigation:
   - Bottom navigation bar with 3 Phase 1 tabs: **首頁 (Home)** · **影音 (Media)** · **下載 (Downloads)** (reserving 2 slots for Phase 1.2).
   - Top app bar actions for **搜尋 (Search)** and **設定 (Settings)**.
@@ -83,14 +84,15 @@ android/
   - `GET /api/playlists`
   - `GET /api/playlists/{id}`
   - `GET /api/videos`
-- [ ] Resolve relative thumbnail URLs (`thumbnail`, `thumbnailLow`) against `https://video.m4christ.net` and configure Coil with bounded disk cache (default 100 MB, `FR-S6`).
+- [ ] Resolve relative thumbnail URLs (`thumbnail`, `thumbnailLow`) against `https://video.m4christ.net` and configure Coil with exact-size downsampling, bounded memory cache (safe for 3–4 GB RAM devices), and bounded disk cache (default 100 MB, `FR-S6`).
 - [ ] Define Room database entities & DAOs:
-  - Cached videos, playlists, and channel sections (preserving sort order and `available` flag).
+  - Cached videos, playlists, and channel sections (preserving sort order; filter out `available = false` completely so unavailable videos are never surfaced in the UI per `FR-V4`).
+  - Indexed columns / FTS table for fast, low-memory local search across title and description.
   - Download records (`videoId`, format `SD/HD/MP3`, local file path, `sizeBytes`, status, progress, `downloadedAt`, `lastPlayedAt`).
   - Playback progress (`videoId`, `positionMs`, `durationMs`, `lastPlayedAt`).
 - [ ] Implement DataStore preferences initialized with default storage limit of **2 GB** on first app launch, plus auto-clean consent toggle (off by default), Wi-Fi-only downloads, and default download format/quality.
-- [ ] Implement offline-first repositories with pull-to-refresh, ETag/conditional request support (if served), and fast local title/description search (`FR-V5`, `FR-V6`).
-- [ ] Write unit tests for JSON deserialization, Room caching, and local search.
+- [ ] Implement offline-first repositories with streaming JSON parsing (avoiding large in-memory allocations on budget devices), batched Room transactions, pull-to-refresh, ETag/conditional request support (if served), and fast local title/description search (`FR-V5`, `FR-V6`).
+- [ ] Write unit tests for JSON deserialization, `available = false` filtering, Room caching, and local search.
 
 **Exit criteria:** Catalog loads from cache on cold start without network; local search returns matches across all cached videos; unit tests pass.
 
@@ -98,7 +100,7 @@ android/
 
 ### Milestone 3 — Media3 Streaming & Offline Playback Engine
 **Goal:** Seamless video and background audio playback with local-first resolution.
-- [ ] Set up Media3 `ExoPlayer` and `MediaSessionService` for background audio with lock-screen, notification, and Bluetooth/headset controls (`FR-O2`).
+- [ ] Set up Media3 `ExoPlayer` and `MediaSessionService` for background audio with lock-screen, notification, and Bluetooth/headset controls (`FR-O2`), tuned with conservative memory buffers and prompt surface/decoder release for low-RAM budget devices.
 - [ ] Implement local-first playback resolver: automatically play from disk when the requested video or audio is downloaded locally (`FR-P3`).
 - [ ] Support SD (`videoUrl`) / HD (`videoUrlHd`) streaming selection (`FR-P1`).
 - [ ] Persist and restore playback position per item and update `lastPlayedAt` (`FR-O3`).
@@ -136,9 +138,9 @@ android/
 - [ ] **首頁 (Home)** (`FR-H1`, `FR-H2`):
   - Modular composable feed: ministry brand header ("認識基督") & mission card, quick-entry cards (影音, 下載 — ready for future 聚會時間 & 文章 cards), **最新影音 (Latest)** horizontal row, and featured channel sections.
 - [ ] **影音 (Media)** (`FR-V1`–`FR-V7`):
-  - Channel section horizontal rows (`thumbnailLow`, title, publish date).
+  - Channel section horizontal rows (`thumbnailLow`, title, publish date) using stable Compose keys and lightweight item layouts for smooth scrolling on budget phones.
   - Playlist browser & playlist detail screen.
-  - Hide or disable items where `available = false`.
+  - Completely hide items where `available = false` (never render disabled UI or placeholders per `FR-V4`).
   - Pull-to-refresh and clear offline banner when showing cached data.
   - Local search screen (by title & description).
   - Video detail screen (`thumbnail`, full title/description, publish date, Play button, Download button with SD / HD / MP3 format picker and size display).
@@ -156,9 +158,12 @@ android/
 
 ---
 
-### Milestone 6 — Verification, Performance & Accessibility
-**Goal:** Validate real-world reliability, performance budgets, and usability for all target personas.
-- [ ] Verify performance budgets (§6): cold start < 2 s; cached list visible in < 1.5 s.
+### Milestone 6 — Verification, Budget-Device Performance & Accessibility
+**Goal:** Validate real-world reliability, fast performance on ~$200 USD budget smartphones, and usability for all target personas.
+- [ ] **Budget-device performance pass (§6):**
+  - Benchmark on a low-end hardware profile (emulator constrained to 3–4 GB RAM / low CPU cores and/or a ~$200 USD class physical Android phone) using release/R8 builds.
+  - Generate and verify **Baseline Profiles** to optimize cold start and Compose scrolling.
+  - Verify cold start < 2 s, cached content list visible in < 1.5 s, smooth scrolling with minimal jank across 416+ videos, low peak RAM usage (no OOM during video playback/scrolling), and lean APK size.
 - [ ] Accessibility & localization pass: test switching between 繁體中文 and 简体中文 across all screens/dialogs/notifications (verifying API content remains untouched), test with 130%–200% system font scale (older member persona), verify TalkBack content descriptions in both UI languages, and confirm ≥ 48 dp touch targets.
 - [ ] End-to-end emulator/device testing:
   - Cold start online & offline (airplane mode).
