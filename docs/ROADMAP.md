@@ -4,8 +4,8 @@
 |---|---|
 | **Status** | Draft v0.1 (ready for review & finalization) |
 | **Date** | 2026-12-25 |
-| **Source PRD** | [docs/PRD.md](./PRD.md) (Draft v0.4) |
-| **Target Release** | Phase 1.0 Android MVP (Traditional Chinese UI) |
+| **Source PRD** | [docs/PRD.md](./PRD.md) (Draft v0.5) |
+| **Target Release** | Phase 1.0 Android MVP (Traditional & Simplified Chinese UI switching) |
 
 ---
 
@@ -18,8 +18,8 @@ Confirm or adjust these before starting Milestone 1:
 | **Repository layout** | `android/` subdirectory | Keeps repo root clean for future `ios/` or Kotlin Multiplatform shared modules (Phase 2.0). |
 | **Application ID / Namespace** | `net.m4christ.app` | Confirm with the Play Console organization account owner. |
 | **SDK Targets** | `minSdk = 26` (Android 8.0), `compileSdk` / `targetSdk` = latest Play Store requirement (API 35+) | Matches PRD §6. |
-| **UI Language** | Traditional Chinese (`zh-TW` / `values`) only in Phase 1 | Matches API content natively. |
-| **Storage Limit Defaults** | 2 GB download limit; 100 MB thumbnail/API cache cap | Configurable in Settings (`FR-S1`, `FR-S6`). |
+| **UI Language** | **Confirmed:** Simplified Chinese (简体中文, default) & Traditional Chinese (繁體中文) UI switching (UI labels only; API content kept as-is) | Implemented via Android string resources (`values` / `values-zh-rCN` as Simplified Chinese default, `values-zh-rTW` for Traditional Chinese) + per-app locale switching (`AppCompatDelegate.setApplicationLocales`). |
+| **Storage Limit Defaults** | **Confirmed:** 2 GB download limit on app initialization; 100 MB thumbnail/API cache cap | Configurable in Settings (`FR-S1`, `FR-S6`). |
 | **Auto-Clean Consent UX** | Block & alert every time by default; optional opt-in Settings toggle requiring explicit consent confirmation | Never deletes user downloads silently (`FR-S4`, `FR-S5`). |
 | **Visual Theme** | Material 3 (Light + Dark) inspired by `www.m4christ.net` | Easy to swap in final brand colors, typography, and app icon once confirmed. |
 | **Dependency Injection & Networking** | Hilt + Retrofit/OkHttp (or Ktor) + `kotlinx.serialization` | OkHttp makes HTTP 307 redirect following, `HEAD` `Content-Length` checks, and `Range` headers straightforward. |
@@ -63,8 +63,9 @@ android/
 - [ ] Approve this roadmap to begin implementation.
 
 ### Milestone 1 — Project Scaffolding & Navigation Shell
-**Goal:** A building, runnable Compose Material 3 app with the extensible navigation skeleton and Traditional Chinese strings.
+**Goal:** A building, runnable Compose Material 3 app with the extensible navigation skeleton and Traditional/Simplified Chinese string resources.
 - [ ] Scaffold `android/` Gradle project (Kotlin, Jetpack Compose, Material 3, Version Catalog `libs.versions.toml`, Hilt).
+- [ ] Set up localized string resources (`values` / `values-zh-rCN` as Simplified Chinese default, `values-zh-rTW` for Traditional Chinese) and Android per-app locale switching (`AppCompatDelegate.setApplicationLocales`).
 - [ ] Set up Material 3 theme with light/dark color schemes and accessible typography (respecting system font scale for older members).
 - [ ] Implement top-level navigation:
   - Bottom navigation bar with 3 Phase 1 tabs: **首頁 (Home)** · **影音 (Media)** · **下載 (Downloads)** (reserving 2 slots for Phase 1.2).
@@ -87,7 +88,7 @@ android/
   - Cached videos, playlists, and channel sections (preserving sort order and `available` flag).
   - Download records (`videoId`, format `SD/HD/MP3`, local file path, `sizeBytes`, status, progress, `downloadedAt`, `lastPlayedAt`).
   - Playback progress (`videoId`, `positionMs`, `durationMs`, `lastPlayedAt`).
-- [ ] Implement DataStore preferences for storage limit, auto-clean consent toggle, Wi-Fi-only downloads, and default download format/quality.
+- [ ] Implement DataStore preferences initialized with default storage limit of **2 GB** on first app launch, plus auto-clean consent toggle (off by default), Wi-Fi-only downloads, and default download format/quality.
 - [ ] Implement offline-first repositories with pull-to-refresh, ETag/conditional request support (if served), and fast local title/description search (`FR-V5`, `FR-V6`).
 - [ ] Write unit tests for JSON deserialization, Room caching, and local search.
 
@@ -130,8 +131,8 @@ android/
 
 ---
 
-### Milestone 5 — Traditional Chinese UI Screens (Phase 1.0 MVP)
-**Goal:** Complete, accessible, phone-first Traditional Chinese UI for all Phase 1 flows.
+### Milestone 5 — Localized UI Screens (繁體中文 / 简体中文, Phase 1.0 MVP)
+**Goal:** Complete, accessible, phone-first UI for all Phase 1 flows supporting Traditional and Simplified Chinese UI switching.
 - [ ] **首頁 (Home)** (`FR-H1`, `FR-H2`):
   - Modular composable feed: ministry brand header ("認識基督") & mission card, quick-entry cards (影音, 下載 — ready for future 聚會時間 & 文章 cards), **最新影音 (Latest)** horizontal row, and featured channel sections.
 - [ ] **影音 (Media)** (`FR-V1`–`FR-V7`):
@@ -145,19 +146,20 @@ android/
   - Grouped by **影片 (Video)** and **音訊 (Audio)**, showing file size, download date, and active download progress/pause/cancel controls.
   - Swipe-to-delete and multi-select delete with confirmation.
 - [ ] **設定 (Settings)** (`FR-S1`, `FR-S2`, `FR-S6`, §5.9):
+  - UI Language selector (**界面语言 / 介面語言**: 简体中文 default, 繁體中文 — updates UI strings immediately; API content stays as-is).
   - Storage usage bar (*used / limit*) split into **影片**, **音訊**, and **快取**.
   - Storage limit selector (500 MB, 1 GB, 2 GB, 5 GB, 10 GB, 無限制, custom).
   - Consent-based auto-clean toggle (off by default, consent confirmation dialog).
   - Wi-Fi-only downloads toggle, default download format/quality, **清除快取 (Clear cache)** action, and **關於 (About)** section with version and `www.m4christ.net` link.
 
-**Exit criteria:** All PRD §5 functional requirements for Phase 1.0 are implemented in Traditional Chinese with no hardcoded English UI strings.
+**Exit criteria:** All PRD §5 functional requirements for Phase 1.0 are implemented with full Traditional (`zh-TW`) and Simplified (`zh-CN`) UI string resources and no hardcoded UI text.
 
 ---
 
 ### Milestone 6 — Verification, Performance & Accessibility
 **Goal:** Validate real-world reliability, performance budgets, and usability for all target personas.
 - [ ] Verify performance budgets (§6): cold start < 2 s; cached list visible in < 1.5 s.
-- [ ] Accessibility pass: test with 130%–200% system font scale (older member persona), verify Traditional Chinese TalkBack content descriptions, and confirm ≥ 48 dp touch targets.
+- [ ] Accessibility & localization pass: test switching between 繁體中文 and 简体中文 across all screens/dialogs/notifications (verifying API content remains untouched), test with 130%–200% system font scale (older member persona), verify TalkBack content descriptions in both UI languages, and confirm ≥ 48 dp touch targets.
 - [ ] End-to-end emulator/device testing:
   - Cold start online & offline (airplane mode).
   - Stream SD & HD video; switch to local playback once downloaded.
@@ -174,7 +176,7 @@ android/
 - [ ] Finalize app icon, adaptive icon layers, and splash screen.
 - [ ] Configure R8/ProGuard shrinking & serialization/Media3 keep rules.
 - [ ] Configure release signing (keystore kept outside git).
-- [ ] Prepare Play Store assets (Traditional Chinese title, description, screenshots) and Privacy Policy (no login / no personal data collected).
+- [ ] Prepare Play Store assets (Simplified & Traditional Chinese title, description, screenshots) and Privacy Policy (no login / no personal data collected).
 - [ ] Build signed AAB and publish to Google Play Internal Testing track.
 
 ---

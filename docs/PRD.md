@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.4 (media-focused Phase 1, Traditional Chinese UI, consent-based storage limit) |
+| **Status** | Draft v0.5 (media-focused Phase 1, Traditional & Simplified Chinese UI switching, consent-based storage limit) |
 | **Date** | 2026-12-25 |
 | **Platform (Phase 1)** | Android (iOS planned later) |
-| **UI Language** | Traditional Chinese (繁體中文) |
+| **UI Language** | Simplified Chinese (简体中文, default) & Traditional Chinese (繁體中文) UI switching (UI labels only) |
 | **Data source** | API docs: `https://api.m4christ.net/docs/` (Swagger UI, spec at `/docs/doc.json` and `/openapi.json`) |
 | **Reference experience** | `https://www.m4christ.net` (認識基督) |
 
@@ -25,12 +25,12 @@ Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experienc
 1. Deliver a native Android experience mirroring the media browsing and playback experience of `www.m4christ.net`.
 2. Let users download sermons as video (SD/HD MP4) or audio only (MP3), store them on the phone, and play them back offline.
 3. Let users configure a **maximum disk space** limit for the app's downloads, blocking over-limit downloads with a clear alert and only auto-cleaning with explicit user consent.
-4. Present the UI in **Traditional Chinese (繁體中文)**, matching the API's native content language.
+4. Support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** UI switching in Settings (UI labels only; API titles and descriptions remain as returned).
 5. Structure navigation and feature modules so **聚會時間 (Schedule)** and **文章 (Articles)** can be added in a future phase without major refactoring.
 
 ### Non-Goals (Phase 1)
 - **聚會時間 (Schedule)** and **文章 (Articles)** sections (excluded for now; reserved for future extension)
-- Simplified Chinese (簡體中文) or multi-language UI switching (Phase 1 is Traditional Chinese only)
+- Converting API content (video titles/descriptions) between Traditional and Simplified Chinese, or supporting additional languages beyond Chinese (e.g., English) in Phase 1
 - User accounts, login, comments, or donations
 - Uploading or editing content (the API is read-only)
 - iOS (planned for Phase 2, so the architecture should allow code sharing)
@@ -42,7 +42,7 @@ Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experienc
 |---|---|
 | Church member | Re-watch or re-listen to the weekly sermon during the week |
 | Commuter | Listen to sermons as audio with the screen off, often without network |
-| Older member | Large text, simple navigation, clear Traditional Chinese UI |
+| Older member | Large text, simple navigation, clear Traditional/Simplified Chinese UI |
 | Seeker or newcomer | Browse sermons, testimonies, and ministry introductions |
 
 ## 4. Content Source: API Analysis
@@ -70,7 +70,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 | `/api/channelSections` | **8 sections**, about 147 KB. `type` is `singleplaylist` or `multipleplaylists`. |
 | Media delivery | `video.m4christ.net` serves MP4 and MP3 with `Content-Length` and `Accept-Ranges: bytes`, enabling exact pre-download size checks (`HEAD`) and resumable downloads. Sample sizes: ~19.8 MB (MP3), ~73.5 MB (SD MP4). |
 | Thumbnails | Relative paths served from **`https://video.m4christ.net`** (HTTP 200 `image/jpeg`). |
-| Language | Titles and descriptions are in **Traditional Chinese**, matching the app's UI language natively (no script conversion required). |
+| Language | Titles and descriptions are in **Traditional Chinese** (displayed as-is in Phase 1; app UI labels switch between 繁體中文 and 簡體中文). |
 | OpenAPI spec | OpenAPI 3.0.3 with full descriptions and response schemas linked under `content.application/json.schema`. |
 
 ### Remaining gaps & notes
@@ -81,7 +81,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 | G3 | No endpoint for **文章 (Articles)** | **Deferred** — excluded from Phase 1; an endpoint can be added when extending the app later. |
 | G4 | No pagination or search parameters on `/api/videos` (~1 MB payload) | The app downloads the full list, caches it in Room, refreshes with ETag/If-Modified-Since if supported, and searches on the phone. |
 | G5 | No `duration` or `sizeBytes` fields in JSON | The app fetches exact file size via an HTTP `HEAD` request (following 307 redirect) before starting a download; duration is read from the media file once loaded. |
-| G6 | ~~No localisation (cn/tw)~~ **Not needed in Phase 1** | Both the app UI and API content are Traditional Chinese (繁體中文). |
+| G6 | No API content localisation (`cn`/`tw`) | **UI-only in Phase 1:** App UI strings switch between 繁體中文 (`zh-TW`) and 簡體中文 (`zh-CN`); API video titles and descriptions are displayed as returned. |
 
 ## 5. Functional Requirements
 
@@ -124,7 +124,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 - **FR-O5:** A sleep timer (P2).
 
 ### 5.7 Storage limit (configurable)
-- **FR-S1:** Settings → **儲存空間上限 (Storage limit)**, chosen from presets (500 MB, 1 GB, 2 GB, 5 GB, 10 GB, 無限制 / Unlimited) or a custom value. Default: **2 GB**.
+- **FR-S1:** Settings → **儲存空間上限 (Storage limit)**, chosen from presets (500 MB, 1 GB, 2 GB, 5 GB, 10 GB, 無限制 / Unlimited) or a custom value. Initialized to a default of **2 GB** on first launch.
 - **FR-S2:** The settings screen shows a usage bar: *used / limit*, split into Video (影片), Audio (音訊), and Cache (快取).
 - **FR-S3:** Before a download starts, the app resolves the exact file size via an HTTP `HEAD` request (`Content-Length` after following the 307 redirect) and checks *current usage + file size ≤ limit*, as well as verifying the phone has enough free space.
 - **FR-S4 (Block first, alert user, consent-based auto-clean):**
@@ -145,17 +145,17 @@ While **聚會時間 (Schedule)** and **文章 (Articles)** are out of scope for
 - **Composable Home feed:** Build the Home screen from pluggable section/card blocks so Schedule and Articles cards can be added once their data sources (API endpoints or web content) are ready.
 
 ### 5.9 Settings (設定)
-Storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
+UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文 — UI labels only), storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
 
 ## 6. Non-Functional Requirements
 
 | Area | Requirement |
 |---|---|
-| Language | All UI text, navigation labels, dialogs, notifications, and date formats are in **Traditional Chinese (繁體中文)**. |
+| Language | All UI text, navigation labels, dialogs, notifications, and date formats support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** switching (UI labels only; API content remains in its native Traditional Chinese). |
 | Compatibility | Android 8.0 (API 26) or later. Target the latest SDK required by the Play Store. |
 | Performance | Cold start under 2 s. The first content list appears in under 1.5 s from cache. |
 | Offline | Everything the user has already viewed or downloaded works with no network. |
-| Accessibility | Supports dynamic font size, TalkBack labels (in Traditional Chinese), and minimum 48 dp touch targets. |
+| Accessibility | Supports dynamic font size, TalkBack labels (in the selected UI language), and minimum 48 dp touch targets. |
 | Privacy | No login. Only anonymous analytics, if any, matching the website's `/stats`. No personal data collected. |
 | Battery and data | Downloads respect the Wi-Fi-only setting and Android's Doze mode. |
 | Visual design | Follows the website's brand colours and typography. Supports dark mode. |
@@ -183,10 +183,10 @@ All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `
 
 | Phase | Scope |
 |---|---|
-| **1.0 MVP** | Traditional Chinese UI; Home, Media (channel sections, playlists, video detail, local search), ExoPlayer SD/HD streaming, downloads (SD/HD MP4 & MP3), offline playback with background audio, configurable storage limit (block + alert + consent-based auto-clean), Settings |
+| **1.0 MVP** | Traditional & Simplified Chinese UI switching (UI labels only); Home, Media (channel sections, playlists, video detail, local search), ExoPlayer SD/HD streaming, downloads (SD/HD MP4 & MP3), offline playback with background audio, configurable storage limit (block + alert + consent-based auto-clean), Settings |
 | **1.1** | Playlist batch download, sleep timer, streaming audio-only mode |
 | **1.2 (Extension)** | Add **聚會時間 (Schedule)** and **文章 (Articles)** (native screens once API endpoints are available) |
-| **2.0** | iOS app (and optional additional UI languages if needed) |
+| **2.0** | iOS app (and optional additional UI languages or API content script conversion if needed) |
 
 ## 10. Success Metrics
 - Weekly active users, and the share of members who install the app
@@ -195,7 +195,7 @@ All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `
 - Play Store rating of at least 4.5
 
 ## 11. Open Questions
-1. Confirm the default storage limit (currently proposed as **2 GB**).
+1. ~~Confirm the default storage limit (currently proposed as **2 GB**).~~ **Confirmed:** defaults to **2 GB** when the app is initialized.
 2. For consent-based auto-clean, should the app ask for consent each time the limit is reached, or also offer an opt-in "remember my consent" toggle in Settings?
 3. Is there a brand guide (logo, colours, fonts) for the app?
 4. Who publishes the app (Play Console organisation account) and maintains it?
