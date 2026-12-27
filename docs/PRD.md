@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.6 (incorporating PRD review Issue #1: budget-device performance, hide unavailable videos, confirmed non-goals) |
-| **Date** | 2026-12-25 |
+| **Status** | Draft v0.8 (GeoIP YouTube IFrame embed default outside China + website SD fallback, fullscreen video playback, HD reserved for offline downloads, v1.0.1) |
+| **Date** | 2026-12-26 |
 | **Platform (Phase 1)** | Android (iOS planned later) |
-| **UI Language** | Simplified Chinese (简体中文, default) & Traditional Chinese (繁體中文) UI switching (UI labels only) |
+| **UI Language** | GeoIP-initialized Chinese script (`TW`/`HK`/`MO` → Traditional Chinese 繁體中文; elsewhere → Simplified Chinese 简体中文), with full UI + content switching & cross-script search |
 | **Data source** | API docs: `https://api.m4christ.net/docs/` (Swagger UI, spec at `/docs/doc.json` and `/openapi.json`) |
 | **Reference experience** | `https://www.m4christ.net` (認識基督) |
 
@@ -25,7 +25,7 @@ Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experienc
 1. Deliver a native Android experience mirroring the media browsing and playback experience of `www.m4christ.net`.
 2. Let users download sermons as video (SD/HD MP4) or audio only (MP3), store them on the phone, and play them back offline.
 3. Let users configure a **maximum disk space** limit for the app's downloads, blocking over-limit downloads with a clear alert and only auto-cleaning with explicit user consent.
-4. Support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** UI switching in Settings (UI labels only; API titles and descriptions remain as returned).
+4. Initialize the default language configuration (**Traditional Chinese 繁體中文** in `TW`/`HK`/`MO`, **Simplified Chinese 简体中文** elsewhere) based on GeoIP on first launch, and allow switching in Settings across both UI strings and displayed sermon/playlist content with cross-script search.
 5. Structure navigation and feature modules so **聚會時間 (Schedule)** and **文章 (Articles)** can be added in a future phase without major refactoring.
 6. Deliver fast, lightweight, reliable performance on **budget Android smartphones (~$200 USD class)** with modest CPU, RAM, and storage—not just flagship phones.
 
@@ -37,7 +37,7 @@ Phase 1 of the mobile app focuses on the ministry's **影音 (Media)** experienc
 
 **Deferred beyond Phase 1:**
 - **聚會時間 (Schedule)** and **文章 (Articles)** sections (excluded for now; reserved for future extension)
-- Converting API content (video titles/descriptions) between Traditional and Simplified Chinese, or supporting additional languages beyond Chinese (e.g., English) in Phase 1
+- Supporting additional languages beyond Simplified and Traditional Chinese (e.g., English) in Phase 1
 - iOS (planned for Phase 2, so the architecture should allow code sharing)
 
 ## 3. Target Users
@@ -74,7 +74,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 | `/api/channelSections` | **8 sections**, about 147 KB. `type` is `singleplaylist` or `multipleplaylists`. |
 | Media delivery | `video.m4christ.net` serves MP4 and MP3 with `Content-Length` and `Accept-Ranges: bytes`, enabling exact pre-download size checks (`HEAD`) and resumable downloads. Sample sizes: ~19.8 MB (MP3), ~73.5 MB (SD MP4). |
 | Thumbnails | Relative paths served from **`https://video.m4christ.net`** (HTTP 200 `image/jpeg`). |
-| Language | Titles and descriptions are in **Traditional Chinese** (displayed as-is in Phase 1; app UI labels switch between 繁體中文 and 簡體中文). |
+| Language | Raw API titles and descriptions are in **Traditional Chinese**; the app dynamically converts displayed catalog, download, and player text to match the active **Simplified (`zh-CN`)** or **Traditional (`zh-TW`)** UI setting (without altering media URLs), and formats search results to match the Chinese script of the user's search query. |
 | OpenAPI spec | OpenAPI 3.0.3 with full descriptions and response schemas linked under `content.application/json.schema`. |
 
 ### Remaining gaps & notes
@@ -85,7 +85,7 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 | G3 | No endpoint for **文章 (Articles)** | **Deferred** — excluded from Phase 1; an endpoint can be added when extending the app later. |
 | G4 | No pagination or search parameters on `/api/videos` (~1 MB payload) | The app downloads the full list, caches it in Room, refreshes with ETag/If-Modified-Since if supported, and searches on the phone. |
 | G5 | No `duration` or `sizeBytes` fields in JSON | The app fetches exact file size via an HTTP `HEAD` request (following 307 redirect) before starting a download; duration is read from the media file once loaded. |
-| G6 | No API content localisation (`cn`/`tw`) | **UI-only in Phase 1:** App UI strings switch between 繁體中文 (`zh-TW`) and 簡體中文 (`zh-CN`); API video titles and descriptions are displayed as returned. |
+| G6 | No API content localisation (`cn`/`tw`) | **Resolved on-device:** Uses Android's built-in ICU `Transliterator` (0 KB APK overhead) to display sermon/playlist titles and descriptions in Simplified or Traditional Chinese matching the active UI language (or matching the typed query's script in Search), plus canonical cross-script search indexing. |
 
 ## 5. Functional Requirements
 
@@ -95,20 +95,20 @@ Reference: **Swagger UI at https://api.m4christ.net/docs/** (spec: `/docs/doc.js
 - Using 3 primary tabs in Phase 1 leaves 2 natural slots in Material 3's 3–5 tab navigation bar for adding **聚會時間 (Schedule)** and **文章 (Articles)** in a future release without redesigning navigation.
 
 ### 5.2 Home (首頁)
-- **FR-H1:** Show the ministry brand header ("認識基督") and mission statement mirroring the website landing page, with quick-entry cards for Media (影音) and Downloads (下載). The card layout should be modular so **聚會時間** and **文章** cards can be inserted later.
+- **FR-H1:** Show the transparent M4Christ Tree-of-Life Cross logo, mission badge ("福音使命"), and mission statement in the Home hero card—without duplicating the "認識基督" / "认识基督" title already shown in the top app bar—followed by quick-entry cards for Media (影音) and Downloads (下載). The card layout should be modular so **聚會時間** and **文章** cards can be inserted later.
 - **FR-H2:** Show a **最新影音 (Latest)** row with the newest videos sorted by `publishedAt`, plus featured channel sections.
 
 ### 5.3 Media / Videos (影音)
 - **FR-V1:** Show channel sections from `/api/channelSections` as horizontal rows of video cards.
 - **FR-V2:** A playlist list (`/api/playlists`) and a playlist detail screen (`/api/playlists/{id}`).
-- **FR-V3:** Each video card shows the thumbnail (`thumbnailLow` in lists, `thumbnail` on the detail screen), title, and publish date.
+- **FR-V3:** Each video card in browsing lists and carousels shows the downsampled thumbnail (`thumbnailLow`), title, and publish date.
 - **FR-V4:** Completely hide videos where `available = false` (do not display disabled cards or unavailable placeholders in the UI).
-- **FR-V5:** Search by title and description on the phone (because of gap G4).
+- **FR-V5:** Search by title, playlist, and description on the phone across Simplified Chinese, Traditional Chinese, and regional character variants (`裏`/`裡`/`里`), matching regardless of which script the user types, and rendering search results and result-count/empty-state messages in the **same Chinese script as the user's search text** (falling back to the active UI language when the query is script-neutral).
 - **FR-V6:** Pull to refresh. Cached data is shown when offline.
-- **FR-V7:** The video detail screen has a **Play** button (streaming) and a **Download** button with a Video or Audio (MP3) choice.
+- **FR-V7:** The video detail / playback screen displays the video stage (`thumbnail` / inline & landscape fullscreen player), sermon title, playlist/series name, **Play** (streaming or local), **YouTube Play**, **Audio-only**, and **Download** (Video SD/HD or MP3) actions, and description—**omitting the standalone publish date** to keep the playback view uncluttered.
 
 ### 5.4 Streaming playback
-- **FR-P1:** Stream online playback directly with **Media3 / ExoPlayer** using `videoUrl` (SD, default on cellular) and `videoUrlHd` (HD, optional toggle or default on Wi-Fi).
+- **FR-P1:** Route online video playback by GeoIP: outside Mainland China (`countryCode != "CN"`), default to embedded **YouTube IFrame Player** (`WebView` with `https://www.m4christ.net` origin, automatic pause on backgrounding, and automatic fallback to website streaming on load error); inside Mainland China (`"CN"` or unresolved GeoIP), default to website streaming via **Media3 / ExoPlayer** in **SD (`videoUrl`)** (HD is reserved for offline downloads). Both inline and landscape fullscreen video playback are supported, and users can manually choose **YouTube 播放** or **在线播放 / 線上播放** at any time.
 - **FR-P2:** Allow streaming audio-only (`downloadMp3Url`) with background playback and lock-screen controls.
 - **FR-P3:** If the video or audio is already downloaded locally, play from disk automatically instead of using network data.
 
@@ -149,20 +149,20 @@ While **聚會時間 (Schedule)** and **文章 (Articles)** are out of scope for
 - **Composable Home feed:** Build the Home screen from pluggable section/card blocks so Schedule and Articles cards can be added once their data sources (API endpoints or web content) are ready.
 
 ### 5.9 Settings (設定)
-UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文 — UI labels only), storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
+UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文), storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質: SD MP4, HD MP4, or MP3), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
 
 ## 6. Non-Functional Requirements
 
 | Area | Requirement |
 |---|---|
-| Language | All UI text, navigation labels, dialogs, notifications, and date formats support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** switching (UI labels only; API content remains in its native Traditional Chinese). |
+| Language | All UI text, navigation labels, dialogs, notifications, and displayed sermon/playlist/download metadata support **Simplified Chinese (简体中文, default)** and **Traditional Chinese (繁體中文)** switching; Search results and search status headers dynamically match the Chinese script of the user's search query. |
 | Compatibility & Target Hardware | Android 8.0 (API 26) or later; target the latest SDK required by the Play Store. **Primary hardware baseline: budget smartphones (~$200 USD class, e.g., 3–4 GB RAM, entry-level SoC, modest storage).** |
 | Performance & Memory | **Budget-device first:** Cold start under 2 s and first cached content list visible in under 1.5 s on ~$200 USD hardware. Smooth list scrolling without frame drops (use `thumbnailLow` downsampled to view size, lightweight UI with no heavy blurs/overdraw, stable list keys, and indexed/FTS Room queries). Keep RAM usage low (bounded image memory cache, timely ExoPlayer resource release) and keep APK size lean. |
 | Offline | Everything the user has already viewed or downloaded works with no network. |
 | Accessibility | Supports dynamic font size, TalkBack labels (in the selected UI language), and minimum 48 dp touch targets. |
 | Privacy | No login. Only anonymous analytics, if any, matching the website's `/stats`. No personal data collected. |
 | Battery and data | Downloads respect the Wi-Fi-only setting and Android's Doze mode. |
-| Visual design | Follows the website's brand colours and typography. Supports dark mode. |
+| Visual design | Follows the website's brand colours and typography, integrates the transparent M4Christ Tree-of-Life Cross logo in the Home hero and adaptive launcher icon, and supports dark mode without white corner halos. |
 
 ## 7. Proposed Technical Approach (Android)
 
@@ -187,10 +187,10 @@ All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `
 
 | Phase | Scope |
 |---|---|
-| **1.0 MVP** | Traditional & Simplified Chinese UI switching (UI labels only); Home, Media (channel sections, playlists, video detail, local search), ExoPlayer SD/HD streaming, downloads (SD/HD MP4 & MP3), offline playback with background audio, configurable storage limit (block + alert + consent-based auto-clean), Settings |
+| **1.0 MVP** | Simplified & Traditional Chinese switching (UI + catalog content + query-script-matched cross-script search); Home (with M4Christ logo and non-duplicated title), Media (channel sections, playlists, video detail without publish date, local search), GeoIP YouTube embed outside China + ExoPlayer SD website streaming & fullscreen video playback, downloads (SD/HD MP4 & MP3), offline playback with background audio, configurable storage limit (block + alert + consent-based auto-clean), Settings |
 | **1.1** | Playlist batch download, sleep timer, streaming audio-only mode |
 | **1.2 (Extension)** | Add **聚會時間 (Schedule)** and **文章 (Articles)** (native screens once API endpoints are available) |
-| **2.0** | iOS app (and optional additional UI languages or API content script conversion if needed) |
+| **2.0** | iOS app (and optional additional UI languages such as English if needed) |
 
 ## 10. Success Metrics
 - Weekly active users, and the share of members who install the app
@@ -201,6 +201,6 @@ All video (SD/HD MP4) and audio (MP3) files are self-hosted by the ministry on `
 ## 11. Open Questions
 1. ~~Confirm the default storage limit (currently proposed as **2 GB**).~~ **Confirmed:** defaults to **2 GB** when the app is initialized.
 2. For consent-based auto-clean, should the app ask for consent each time the limit is reached, or also offer an opt-in "remember my consent" toggle in Settings?
-3. Is there a brand guide (logo, colours, fonts) for the app?
-4. Who publishes the app (Play Console organisation account) and maintains it?
+3. ~~Is there a brand guide (logo, colours, fonts) for the app?~~ **Resolved for MVP:** Official M4Christ Tree-of-Life Cross logo integrated as transparent Home hero asset & adaptive launcher icon alongside website brand palette (`#4c42db`, `#9486ba`, `#68baa6`, `#f7ebff`, `#fffcfa`).
+4. ~~Who publishes the app (Play Console organisation account) and maintains it?~~ **Confirmed:** Published and maintained on Google Play Console under `lijamie@gmail.com`.
 5. Can `/api/videos` support ETag or pagination as the catalogue grows (G4), and should `video.m4christ.net` add `Cache-Control` headers for thumbnails?

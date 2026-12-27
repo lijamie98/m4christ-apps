@@ -1,0 +1,31 @@
+# macOS
+.DS_Store
+
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Signing keys & Play Store credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+*service-account*.json
+play-credentials*.json

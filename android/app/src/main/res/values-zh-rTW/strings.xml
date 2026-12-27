@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand & Navigation -->
+    <string name="app_name">認識基督</string>
+    <string name="nav_home">首頁</string>
+    <string name="nav_media">影音</string>
+    <string name="nav_downloads">下載</string>
+    <string name="action_search">搜尋</string>
+    <string name="action_settings">設定</string>
+    <string name="action_back">返回</string>
+    <string name="action_refresh">重新整理</string>
+    <string name="action_retry">重試</string>
+    <string name="action_close">關閉</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">確認</string>
+    <string name="action_delete">刪除</string>
+
+    <!-- Home -->
+    <string name="home_mission_overline">福音使命</string>
+    <string name="home_mission">我們的使命是透過分享福音，引導更多人認識耶穌基督並在信仰中成長。</string>
+    <string name="home_quick_media_title">影音</string>
+    <string name="home_quick_media_desc">觀看我們的最新講道與活動回顧，透過影像感受生命的見證與啟發。</string>
+    <string name="home_quick_downloads_title">離線下載</string>
+    <string name="home_quick_downloads_desc">隨時離線收看講道影片或收聽 MP3 音訊，無需消耗行動數據。</string>
+    <string name="home_latest_videos">最新影音</string>
+    <string name="home_view_all">查看全部</string>
+
+    <!-- Media & Search -->
+    <string name="media_tab_sections">精選專區</string>
+    <string name="media_tab_playlists">系列播放清單</string>
+    <string name="media_offline_cached_banner">目前處於離線或網路異常狀態，正在顯示已快取內容。</string>
+    <string name="media_empty_title">暫無影音內容</string>
+    <string name="media_empty_desc">請檢查網路連線後下拉或點擊重新整理。</string>
+    <string name="media_video_count">%1$d 個影音</string>
+    <string name="sort_label">排序</string>
+    <string name="sort_publish_newest">最新發布</string>
+    <string name="sort_publish_oldest">最早發布</string>
+    <string name="sort_title_asc">名稱排序</string>
+    <string name="search_hint">搜尋講道標題或內容簡介…</string>
+    <string name="search_empty_prompt">輸入簡繁關鍵字搜尋已快取的全部講道與見證</string>
+    <string name="search_no_results">找不到與「%1$s」相關的影音</string>
+    <string name="search_result_count">找到 %1$d 個結果</string>
+
+    <!-- Video Detail & Player -->
+    <string name="video_detail_title">影音詳情</string>
+    <string name="video_play_stream">線上播放</string>
+    <string name="video_play_youtube">YouTube 播放</string>
+    <string name="video_play_local">本機播放（已下載）</string>
+    <string name="video_play_audio_only">僅聽音訊</string>
+    <string name="video_download">下載離線檔案</string>
+    <string name="video_downloaded_badge">已下載</string>
+    <string name="video_youtube_fallback_notice">YouTube 暫時無法載入，已自動切換至線上播放。</string>
+    <string name="video_description_header">內容簡介</string>
+    <string name="player_quality_sd">標準畫質 SD</string>
+    <string name="player_local_file">本機檔案</string>
+    <string name="player_speed_label">%1$sx</string>
+    <string name="player_rewind_15">倒轉 15 秒</string>
+    <string name="player_forward_15">快轉 15 秒</string>
+    <string name="player_play">播放</string>
+    <string name="player_pause">暫停</string>
+    <string name="player_stop_close">停止播放</string>
+    <string name="player_fullscreen_label">全螢幕</string>
+    <string name="player_enter_fullscreen">進入全螢幕</string>
+    <string name="player_exit_fullscreen">退出全螢幕</string>
+    <string name="player_notification_channel">影音播放控制</string>
+
+    <!-- Download Format Picker & Notifications -->
+    <string name="download_picker_title">選擇下載格式</string>
+    <string name="download_picker_probing">正在取得檔案大小…</string>
+    <string name="download_format_sd">標準畫質影片 (SD MP4)</string>
+    <string name="download_format_sd_desc">省流量、省空間，適合大多數手機螢幕</string>
+    <string name="download_format_hd">高畫質影片 (HD MP4)</string>
+    <string name="download_format_hd_desc">清晰度更高，佔用較多儲存空間</string>
+    <string name="download_format_mp3">純音訊 (MP3)</string>
+    <string name="download_format_mp3_desc">檔案最小，適合通勤鎖定螢幕收聽</string>
+    <string name="download_already_exists">已下載此格式</string>
+    <string name="download_in_progress">下載中 (%1$d%%)</string>
+    <string name="download_queued">等待下載（可能受僅限 Wi-Fi 設定限制）</string>
+    <string name="download_paused">已暫停</string>
+    <string name="download_failed">下載失敗，點擊重試</string>
+    <string name="download_notification_channel">離線下載進度</string>
+    <string name="download_notification_title">正在下載：%1$s</string>
+    <string name="download_autoclean_notice">已依您的授權自動清理 %1$d 個最久未播放檔案（釋放 %2$s）。</string>
+    <string name="download_device_full_title">手機可用空間不足</string>
+    <string name="download_device_full_message">本次下載需要 %1$s，但手機剩餘可用空間不足。請先清理空間後再試。</string>
+
+    <!-- Storage Limit Block-First & Consent Dialogs -->
+    <string name="storage_over_limit_title">超出下載儲存空間上限</string>
+    <string name="storage_over_limit_message">本次下載大小約 %1$s。目前已使用 %2$s / 上限 %3$s，還需釋放至少 %4$s 空間才可繼續下載。</string>
+    <string name="storage_over_limit_no_candidates">即使清理現有下載仍超出目前儲存上限（%1$s），請調高儲存空間上限。</string>
+    <string name="storage_lru_preview_header">若您同意授權，將移除以下最久未播放的下載檔案（共釋放 %1$s）：</string>
+    <string name="storage_action_consent_clean">同意清理並開始下載</string>
+    <string name="storage_action_manage_manual">手動管理下載</string>
+    <string name="storage_action_adjust_limit">調整儲存空間上限</string>
+
+    <string name="storage_lower_limit_title">新上限低於目前已用空間</string>
+    <string name="storage_lower_limit_message">您選擇的上限為 %1$s，但目前已使用 %2$s（超出 %3$s）。應用程式不會在未經同意下自動刪除您的下載。</string>
+    <string name="storage_lower_limit_consent_clean">同意清理最久未播放檔案並套用新上限</string>
+    <string name="storage_lower_limit_keep_and_manage">套用新上限並前往手動清理</string>
+
+    <!-- Downloads Screen -->
+    <string name="downloads_tab_video">影片 (%1$d)</string>
+    <string name="downloads_tab_audio">音訊 (%1$d)</string>
+    <string name="downloads_empty_video">暫無已下載的影片</string>
+    <string name="downloads_empty_audio">暫無已下載的音訊</string>
+    <string name="downloads_empty_hint">在影音詳情頁點擊「下載離線檔案」即可離線收看或收聽。</string>
+    <string name="downloads_multi_select">多選管理</string>
+    <string name="downloads_selected_count">已選擇 %1$d 項</string>
+    <string name="downloads_delete_selected">刪除所選 (%1$d)</string>
+    <string name="downloads_delete_confirm_title">確認刪除離線檔案？</string>
+    <string name="downloads_delete_confirm_message">將從本機刪除所選的 %1$d 個離線檔案，刪除後仍可重新下載。</string>
+    <string name="downloads_action_pause">暫停</string>
+    <string name="downloads_action_resume">繼續</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">設定</string>
+    <string name="settings_section_language">介面語言</string>
+    <string name="settings_language_desc">首次啟動依所在地區 (GeoIP) 自動設定，同步切換介面與講道簡繁顯示</string>
+    <string name="settings_lang_zh_cn">简体中文</string>
+    <string name="settings_lang_zh_tw">繁體中文</string>
+
+    <string name="settings_section_storage">儲存空間管理</string>
+    <string name="settings_storage_usage_summary">已使用 %1$s / 上限 %2$s</string>
+    <string name="settings_storage_usage_unlimited">已使用 %1$s（無限制）</string>
+    <string name="settings_storage_video">影片：%1$s</string>
+    <string name="settings_storage_audio">音訊：%1$s</string>
+    <string name="settings_storage_cache">快取：%1$s</string>
+    <string name="settings_storage_limit_label">儲存空間上限</string>
+    <string name="settings_limit_unlimited">無限制</string>
+    <string name="settings_limit_custom">自訂…</string>
+    <string name="settings_custom_limit_title">自訂儲存空間上限 (MB)</string>
+    <string name="settings_custom_limit_hint">輸入百萬位元組 (MB)，例如 1500</string>
+
+    <string name="settings_autoclean_title">授權超出上限時自動清理</string>
+    <string name="settings_autoclean_desc">開啟後，當新下載超出空間上限時，自動移除最久未播放的下載並提示您（預設關閉）</string>
+    <string name="settings_autoclean_consent_title">確認授權自動清理？</string>
+    <string name="settings_autoclean_consent_message">開啟此選項代表您明確同意：在未來下載超出儲存上限時，應用程式可自動移除最久未播放的離線檔案以騰出空間，並在清理後通知您。您隨時可關閉此選項。</string>
+    <string name="settings_autoclean_consent_agree">我同意並開啟</string>
+
+    <string name="settings_section_downloads">下載偏好</string>
+    <string name="settings_wifi_only_title">僅限 Wi-Fi 下載</string>
+    <string name="settings_wifi_only_desc">避免下載大型影音檔案時消耗行動數據流量</string>
+    <string name="settings_default_format_title">預設下載格式與畫質</string>
+
+    <string name="settings_clear_cache_action">清除圖片與介面快取 (%1$s)</string>
+    <string name="settings_cache_cleared">快取已清除</string>
+
+    <string name="settings_section_about">關於</string>
+    <string name="settings_about_version">應用程式版本：%1$s</string>
+    <string name="settings_about_website">官方網站：www.m4christ.net</string>
+    <string name="settings_about_open_web">造訪認識基督網站</string>
+</resources>
