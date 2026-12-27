@@ -1,3 +1,4 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
 import java.util.Properties
 
 plugins {
@@ -176,6 +177,18 @@ android {
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    variant.outputs.forEach { output ->
+      if (output is VariantOutputImpl) {
+        output.outputFileName.set(
+          output.versionName.map { version -> "m4christ-app-$version.apk" }
+        )
+      }
     }
   }
 }
