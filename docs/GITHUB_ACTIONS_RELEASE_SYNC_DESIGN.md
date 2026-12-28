@@ -16,10 +16,10 @@ Whenever a new Android release (e.g., `v1.0.2`, `v1.0.3`, `v1.1.0`) is published
 1. **Webhook Hosted on `m4christ-youtube` (Keeping Go `api/` Stateless & Read-Only):**
    - `m4christ-youtube` (`EXECUTION_MODE=api`, `-Xmx256m`) **already** mounts `/mnt/data/m4christ-video` read-write and owns artifact hygiene/storage (`STORAGE_BACKEND=local|s3` under `RFC 0002`), whereas Go `api/` (`32Mi`) remains 100% stateless and read-only.
    - An **`Exact`-path Kubernetes Ingress rule** on `api.m4christ.net` routes `/api/internal/app-release/sync` directly to `m4christ-youtube:8080`, while all other `/api/*` `Prefix` traffic continues routing to stateless Go `api`.
-2. **GitHub Actions OIDC JWT Authentication (Zero CI Secrets in Both Repos):**
-   - Instead of long-lived PATs (`M4CHRIST_V2_DISPATCH_TOKEN`) or shared static webhook secrets (`APP_RELEASE_SYNC_SECRET`), the GitHub Actions job requests a short-lived **RS256 OIDC JWT** (`permissions: id-token: write`, `audience: https://api.m4christ.net`) signed by `https://token.actions.githubusercontent.com`.
-   - `m4christ-youtube` validates the JWT signature against GitHub's public JWKS (`https://token.actions.githubusercontent.com/.well-known/jwks`) and asserts `repository` is in `{"lijamie98/m4christ-apps", "lijamie98/m4christ-v2"}`.
-   - **Result:** Zero custom secrets are required in GitHub Actions on either `m4christ-apps` or `m4christ-v2`!
+2. **Two-Hop `repository_dispatch` -> `m4christ-v2` GitHub Actions OIDC JWT:**
+   - Because `release: [published]` runs in `m4christ-apps` carry `ref = refs/tags/vX.Y.Z`, `m4christ-apps` validates the release assets and dispatches `POST /repos/lijamie98/m4christ-v2/dispatches` (`event_type: android-app-release` via fine-grained PAT `M4CHRIST_V2_DISPATCH_TOKEN`).
+   - `m4christ-v2`'s `.github/workflows/sync-android-release.yml` runs on `refs/heads/main`, mints a short-lived **RS256 OIDC JWT** (`permissions: id-token: write`, `audience: https://api.m4christ.net`), and calls `POST https://api.m4christ.net/api/internal/app-release/sync`.
+   - `m4christ-youtube` (`GitHubOidcVerifier.kt`) validates the RS256 JWT against GitHub's JWKS and strictly pins `repository == "lijamie98/m4christ-v2"`, `ref == "refs/heads/main"`, and `job_workflow_ref == "lijamie98/m4christ-v2/.github/workflows/sync-android-release.yml@refs/heads/main"`—requiring **zero static webhook secrets (`APP_RELEASE_SYNC_SECRET` eliminated)**!
 3. **`android.apkSizeBytes` & Unknown-Field Preservation:**
    - `GenerateVersionManifestTask` in `m4christ-apps` now emits `android.apkSizeBytes` directly into `version.json` (and `.github/workflows/dispatch-release-to-server.yml` validates it alongside `sha256`).
    - `m4christ-youtube` writes/verifies `android.apkSizeBytes` while mutating `version.json` as a generic `JsonObject` so unknown future keys (e.g. `"ios"` in Phase 2.0) are preserved untouched.
@@ -168,12 +168,13 @@ jobs:
 
 ---
 
-## 5. Secrets & Permissions Summary (Only 1 Read-Only Token Total!)
+## 5. Secrets & Permissions Summary
 
 | Credential | Stored Where | Scope / Mechanism | Purpose |
 | :--- | :--- | :--- | :--- |
-| **GitHub Actions OIDC JWT** | Ephemeral (built into GitHub Actions via `id-token: write`) | RS256 JWT signed by GitHub (`aud = https://api.m4christ.net`) | Authenticates `m4christ-apps` (and `m4christ-v2`) workflows to `POST /api/internal/app-release/sync` with **0 stored CI secrets**. |
-| `GITHUB_APPS_RELEASE_READ_TOKEN` | Kubernetes `Secret` (`prod` namespace, mounted on `m4christ-youtube`) | Fine-grained GitHub PAT scoped **only** to `lijamie98/m4christ-apps` (`Contents: Read-only`) | Allows `m4christ-youtube` to download `.apk` and `version.json` assets from private `m4christ-apps` releases. |
+| `M4CHRIST_V2_DISPATCH_TOKEN` | GitHub Actions Secret in `lijamie98/m4christ-apps` | Fine-grained GitHub PAT scoped **only** to `lijamie98/m4christ-v2` (`Contents: Read & Write`) | Allows `m4christ-apps` release workflow to trigger `repository_dispatch` (`android-app-release`) on `m4christ-v2`. |
+| **GitHub Actions OIDC JWT** | Ephemeral (built into `m4christ-v2` Actions via `id-token: write`) | RS256 JWT signed by GitHub (`aud = https://api.m4christ.net`, pinned to `m4christ-v2` `main`) | Authenticates `m4christ-v2` `sync-android-release.yml` to `POST /api/internal/app-release/sync` with **0 stored webhook secrets**. |
+| `GITHUB_APPS_RELEASE_READ_TOKEN` | Kubernetes `Secret` `app-release-sync-secret` (`prod`, mounted on `m4christ-youtube`) | Fine-grained GitHub PAT scoped **only** to `lijamie98/m4christ-apps` (`Contents: Read-only`) | Allows `m4christ-youtube` to download `.apk` and `version.json` assets from private `m4christ-apps` releases. |
 
 ---
 
