@@ -23,6 +23,7 @@ data class AvailableAppUpdate(
   val releaseNotesZhCn: String = "",
   val releaseNotesZhTw: String = "",
   val downloadUrl: String = "",
+  val apkSizeBytes: Long? = null,
   val sha256: String? = null
 ) {
   val isRequired: Boolean
@@ -64,6 +65,7 @@ data class AndroidVersionInfoDto(
   val apkUrl: String = "",
   val fallbackApkUrl: String = "",
   val releasePageUrl: String = "",
+  val apkSizeBytes: Long = 0L,
   val sha256: String = "",
   val releaseNotes: LocalizedReleaseNotesDto = LocalizedReleaseNotesDto()
 )
@@ -114,6 +116,7 @@ object VersionManifestEvaluator {
         releaseNotesZhCn = info.releaseNotes.zhCn.trim(),
         releaseNotesZhTw = info.releaseNotes.zhTw.trim(),
         downloadUrl = resolvedDownloadUrl,
+        apkSizeBytes = info.apkSizeBytes.takeIf { it > 0L },
         sha256 = info.sha256.trim().takeIf { it.isNotEmpty() }
       )
     )

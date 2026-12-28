@@ -1,0 +1,195 @@
+name: Sync Android Release to m4christ-v2
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to sync to m4christ-v2 (e.g. v1.0.2)'
+        required: true
+        type: string
+      verify_public_endpoints:
+        description: 'Verify live video.m4christ.net & www.m4christ.net endpoints after sync'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sync-android-release-to-m4christ-v2
+  cancel-in-progress: false
+
+jobs:
+  validate-and-trigger-sync:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.release.draft == false && github.event.release.prerelease == false)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release assets (APK, SHA-256 & apkSizeBytes)
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid release tag format '$INPUT_TAG' (expected vX.Y.Z)"
+            exit 1
+          fi
+
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          gh release download "$INPUT_TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "m4christ-app-*.apk" \
+            --pattern "version.json" \
+            --dir "$tmpdir"
+
+          # Exclude any -play- flavor APK if ever attached
+          apk_file="$(find "$tmpdir" -maxdepth 1 -type f -name 'm4christ-app-*.apk' ! -name '*-play-*' | head -n 1)"
+          if [[ -z "$apk_file" || ! -f "$tmpdir/version.json" ]]; then
+            echo "::error::Release $INPUT_TAG must attach both m4christ-app-<version>.apk and version.json"
+            exit 1
+          fi
+
+          apk_name="$(basename "$apk_file")"
+          if [[ ! "$apk_name" =~ ^m4christ-app-[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?\.apk$ ]]; then
+            echo "::error::APK filename '$apk_name' does not match strict naming contract"
+            exit 1
+          fi
+
+          version_name="$(jq -er '.android.latestVersionName' "$tmpdir/version.json")"
+          version_code="$(jq -er '.android.latestVersionCode' "$tmpdir/version.json")"
+          min_supported="$(jq -er '.android.minSupportedVersionCode' "$tmpdir/version.json")"
+          expected_sha="$(jq -er '.android.sha256' "$tmpdir/version.json")"
+          manifest_size="$(jq -r '.android.apkSizeBytes // 0' "$tmpdir/version.json")"
+
+          actual_sha="$(sha256sum "$apk_file" | awk '{print $1}')"
+          actual_size="$(stat -c%s "$apk_file")"
+
+          if [[ "v$version_name" != "$INPUT_TAG" ]]; then
+            echo "::error::Release tag ($INPUT_TAG) does not match version.json latestVersionName (v$version_name)"
+            exit 1
+          fi
+
+          if (( version_code <= 0 || min_supported <= 0 )); then
+            echo "::error::Invalid versionCode ($version_code) or minSupportedVersionCode ($min_supported)"
+            exit 1
+          fi
+
+          if [[ "$expected_sha" != "$actual_sha" ]]; then
+            echo "::error::SHA-256 mismatch: version.json=$expected_sha vs $apk_name=$actual_sha"
+            exit 1
+          fi
+
+          if [[ "$manifest_size" != "0" && "$manifest_size" != "$actual_size" ]]; then
+            echo "::error::apkSizeBytes mismatch: version.json=$manifest_size vs $apk_name=$actual_size"
+            exit 1
+          fi
+
+          echo "Verified $apk_name ($actual_size bytes, sha256=$actual_sha) for tag $INPUT_TAG"
+          {
+            echo "tag=$INPUT_TAG"
+            echo "version_name=$version_name"
+            echo "version_code=$version_code"
+            echo "apk_name=$apk_name"
+            echo "apk_size_bytes=$actual_size"
+            echo "sha256=$actual_sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Mint GitHub OIDC JWT & trigger m4christ-v2 pull webhook
+        id: sync
+        env:
+          SYNC_WEBHOOK_URL: ${{ vars.M4CHRIST_SYNC_WEBHOOK_URL || 'https://api.m4christ.net/api/internal/app-release/sync' }}
+          OIDC_AUDIENCE: ${{ vars.M4CHRIST_SYNC_OIDC_AUDIENCE || 'https://api.m4christ.net' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "::error::GitHub OIDC token environment variables unavailable (ensure id-token: write permission is enabled)"
+            exit 1
+          fi
+
+          encoded_aud="$(jq -rn --arg aud "$OIDC_AUDIENCE" '$aud | @uri')"
+          oidc_jwt="$(curl -fsSL \
+            --retry 2 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded_aud}" \
+            | jq -er '.value')"
+          echo "::add-mask::$oidc_jwt"
+
+          req_body="$(jq -n \
+            --arg tag "${{ steps.verify.outputs.tag }}" \
+            --arg versionName "${{ steps.verify.outputs.version_name }}" \
+            --argjson versionCode "${{ steps.verify.outputs.version_code }}" \
+            --arg apkName "${{ steps.verify.outputs.apk_name }}" \
+            --argjson apkSizeBytes "${{ steps.verify.outputs.apk_size_bytes }}" \
+            --arg expectedSha256 "${{ steps.verify.outputs.sha256 }}" \
+            --arg repository "${{ github.repository }}" \
+            --arg actor "${{ github.actor }}" \
+            '{
+              tag: $tag,
+              versionName: $versionName,
+              versionCode: $versionCode,
+              apkName: $apkName,
+              apkSizeBytes: $apkSizeBytes,
+              expectedSha256: $expectedSha256,
+              sourceRepository: $repository,
+              triggeredBy: $actor
+            }')"
+
+          resp_file="$(mktemp)"
+          trap 'rm -f "$resp_file"' EXIT
+
+          http_code="$(curl -sS \
+            --max-time 120 \
+            --retry 2 \
+            --retry-connrefused \
+            -o "$resp_file" \
+            -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer $oidc_jwt" \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json" \
+            "$SYNC_WEBHOOK_URL" \
+            -d "$req_body")"
+
+          if [[ "$http_code" -lt 200 || "$http_code" -ge 300 ]]; then
+            echo "::error::m4christ-v2 release sync webhook ($SYNC_WEBHOOK_URL) failed with HTTP $http_code: $(cat "$resp_file")"
+            exit 1
+          fi
+
+          echo "m4christ-v2 sync webhook succeeded (HTTP $http_code): $(cat "$resp_file")"
+
+      - name: Verify live CDN & website endpoints
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.verify_public_endpoints }}
+        run: |
+          set -euo pipefail
+          expected_ver="${{ steps.verify.outputs.version_name }}"
+          expected_sha="${{ steps.verify.outputs.sha256 }}"
+          apk_name="${{ steps.verify.outputs.apk_name }}"
+
+          # 1. Verify video.m4christ.net serves the updated version.json immediately
+          manifest="$(curl -fsSL --retry 3 --retry-delay 2 "https://video.m4christ.net/app/version.json?t=$(date +%s)")"
+          cdn_ver="$(echo "$manifest" | jq -er '.android.latestVersionName')"
+          cdn_sha="$(echo "$manifest" | jq -er '.android.sha256')"
+
+          if [[ "$cdn_ver" != "$expected_ver" || "$cdn_sha" != "$expected_sha" ]]; then
+            echo "::error::video.m4christ.net manifest mismatch: expected v$expected_ver ($expected_sha), got v$cdn_ver ($cdn_sha)"
+            exit 1
+          fi
+
+          # 2. Verify www.m4christ.net/app/<apk> 307 redirect -> 200 APK binary response
+          headers="$(curl -fsSLI --retry 3 --retry-delay 2 "https://www.m4christ.net/app/$apk_name")"
+          if ! echo "$headers" | grep -qi "application/vnd.android.package-archive"; then
+            echo "::error::Expected Content-Type application/vnd.android.package-archive for https://www.m4christ.net/app/$apk_name"
+            echo "$headers"
+            exit 1
+          fi
+
+          echo "Live verification passed: v$expected_ver ($apk_name) is active on video.m4christ.net and www.m4christ.net."

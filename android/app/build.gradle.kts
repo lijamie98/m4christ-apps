@@ -303,8 +303,9 @@ abstract class GenerateVersionManifestTask : DefaultTask() {
         "latestVersionName" to versionName,
         "minSupportedVersionCode" to minSupportedVersionCode.get(),
         "apkUrl" to "https://www.m4christ.net/app/m4christ-app-$versionName.apk",
-        "fallbackApkUrl" to "https://github.com/lijamie98/m4christ-apps/releases/download/v$versionName/m4christ-app-$versionName.apk",
-        "releasePageUrl" to "https://www.m4christ.net",
+        "fallbackApkUrl" to "https://video.m4christ.net/app/m4christ-app-$versionName.apk",
+        "releasePageUrl" to "https://www.m4christ.net/app",
+        "apkSizeBytes" to apk.length(),
         "sha256" to sha256Hex,
         "releaseNotes" to linkedMapOf(
           "zh-CN" to zhCnNotes,

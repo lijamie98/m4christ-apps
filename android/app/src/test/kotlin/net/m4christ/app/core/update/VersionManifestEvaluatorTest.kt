@@ -1,8 +1,10 @@
 package net.m4christ.app.core.update
 
 import net.m4christ.app.core.model.AppLanguage
+import net.m4christ.app.core.network.NetworkModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -163,5 +165,48 @@ class VersionManifestEvaluatorTest {
     )
     val convertedTw = singleScriptNotes.localizedReleaseNotes(AppLanguage.TRADITIONAL_CHINESE)
     assertTrue(convertedTw.contains("離線"))
+  }
+
+  @Test
+  fun `manifest deserialization parses apkSizeBytes and ignores future iOS or Phase 2 fields`() {
+    val json = NetworkModule.provideJson()
+    val rawManifest = """
+      {
+        "schemaVersion": 1,
+        "android": {
+          "latestVersionCode": 4,
+          "latestVersionName": "1.1.0",
+          "minSupportedVersionCode": 2,
+          "apkUrl": "https://www.m4christ.net/app/m4christ-app-1.1.0.apk",
+          "fallbackApkUrl": "https://video.m4christ.net/app/m4christ-app-1.1.0.apk",
+          "releasePageUrl": "https://www.m4christ.net/app",
+          "apkSizeBytes": 4490328,
+          "sha256": "dc2a3f5e6cb08ce1117285fc10c265a14f883c0bcb35f915acf8d0176ef2f979",
+          "futureAndroidField": "ignored-safely"
+        },
+        "ios": {
+          "latestVersionName": "1.0.0",
+          "appStoreUrl": "https://apps.apple.com/app/id0000000000"
+        }
+      }
+    """.trimIndent()
+
+    val parsed = json.decodeFromString<AppVersionManifestDto>(rawManifest)
+    val androidInfo = requireNotNull(parsed.android)
+    assertEquals(4_490_328L, androidInfo.apkSizeBytes)
+
+    val eval = VersionManifestEvaluator.evaluateAndroidInfo(
+      info = androidInfo,
+      currentVersionCode = 3,
+      currentVersionName = "1.0.2"
+    ) as UpdateCheckResult.UpdateAvailable
+    assertEquals(4_490_328L, eval.update.apkSizeBytes)
+
+    val withoutSize = VersionManifestEvaluator.evaluateAndroidInfo(
+      info = androidInfo.copy(apkSizeBytes = 0L),
+      currentVersionCode = 3,
+      currentVersionName = "1.0.2"
+    ) as UpdateCheckResult.UpdateAvailable
+    assertNull(withoutSize.update.apkSizeBytes)
   }
 }
