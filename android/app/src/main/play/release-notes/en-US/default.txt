@@ -1,5 +1,5 @@
-M4Christ (認識基督 / 认识基督) v1.0.3:
-• Improved official website (m4christ.net) version manifest sync and in-app update checks
+M4Christ (認識基督 / 认识基督) v1.0.4:
+• Improved automated release sync and in-app update experience on m4christ.net
 • Home update banner and manual "Check for Updates" in Settings
 • Fullscreen video streaming and background lock-screen audio playback
 • Offline MP3 and SD/HD MP4 downloads with configurable storage limit
