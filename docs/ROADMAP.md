@@ -182,8 +182,9 @@ android/
 - [x] Configure R8/ProGuard shrinking & serialization/Media3 keep rules.
 - [x] Configure release & debug ECDSA P-256 (`secp256r1`, `SHA256withECDSA`, APK Signature Scheme v2/v3) signing (keystore kept outside git in `~/Keys/m4christ-upload-ecdsa.p12`).
 - [x] Configure Google Play Developer API (`androidpublisher.googleapis.com` in GCP project `m4christ-app`), invite `play-publisher@m4christ-app.iam.gserviceaccount.com` to Google Play Console (`lijamie@gmail.com`), and configure Gradle Play Publisher (`com.github.triplet.play` v4.1.2, defaulting to `internal` track and `~/Keys/m4christ-play-service-account.json`).
+- [x] Implement `direct` (website / GitHub Releases / Mainland China, zero GMS footprint) and `play` (Google Play In-App Updates API) distribution product flavors, automated `generateDirectReleaseVersionManifest` (`version.json` + SHA-256) Gradle task, Home update banner with 7-day snooze, required-update offline downloads escape hatch, and Settings → About manual "检查更新 / 檢查更新" (`v1.0.2`).
 - [ ] Prepare Play Store assets (`zh-TW`, `zh-CN`, `en-US` text listings added under `android/app/src/main/play/`; screenshots & Privacy Policy URL remaining).
-- [ ] Build signed AAB (`./gradlew bundleRelease`) and publish initial release to Google Play Internal Testing track (`./gradlew publishReleaseBundle` after first manual Play App Signing upload).
+- [ ] Build signed AAB (`./gradlew bundlePlayRelease`) and publish initial release to Google Play Internal Testing track (`./gradlew publishPlayReleaseBundle` after first manual Play App Signing upload).
 
 ---
 

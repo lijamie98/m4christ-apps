@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +46,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.m4christ.app.R
 import net.m4christ.app.core.model.ChannelSectionItem
 import net.m4christ.app.core.model.VideoItem
+import net.m4christ.app.core.ui.components.HomeUpdateBannerCard
 import net.m4christ.app.core.ui.components.HorizontalVideoCard
+import net.m4christ.app.core.update.AvailableAppUpdate
 
 /**
  * Modular Home feed block definitions so Schedule (聚会时间) & Articles (文章) blocks
@@ -56,6 +59,10 @@ private sealed interface HomeFeedBlock {
 
   data object BrandHero : HomeFeedBlock {
     override val key: String = "brand_hero"
+  }
+
+  data class UpdateBanner(val update: AvailableAppUpdate) : HomeFeedBlock {
+    override val key: String = "update_banner_${update.latestVersionCode}"
   }
 
   data object QuickEntries : HomeFeedBlock {
@@ -79,6 +86,7 @@ fun HomeScreen(
   viewModel: HomeViewModel = hiltViewModel()
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
 
   HomeScreenContent(
     state = state,
@@ -86,7 +94,9 @@ fun HomeScreen(
     onNavigateToMedia = onNavigateToMedia,
     onNavigateToDownloads = onNavigateToDownloads,
     onOpenPlaylist = onOpenPlaylist,
-    onOpenVideo = onOpenVideo
+    onOpenVideo = onOpenVideo,
+    onInstallUpdate = { update -> viewModel.installUpdate(context, update) },
+    onDismissUpdate = viewModel::dismissUpdate
   )
 }
 
@@ -98,10 +108,15 @@ fun HomeScreenContent(
   onNavigateToMedia: () -> Unit = {},
   onNavigateToDownloads: () -> Unit = {},
   onOpenPlaylist: (String) -> Unit = {},
-  onOpenVideo: (String) -> Unit = {}
+  onOpenVideo: (String) -> Unit = {},
+  onInstallUpdate: (AvailableAppUpdate) -> Unit = {},
+  onDismissUpdate: (AvailableAppUpdate) -> Unit = {}
 ) {
   val blocks = buildList {
     add(HomeFeedBlock.BrandHero)
+    state.promptedOptionalUpdate?.let { optionalUpdate ->
+      add(HomeFeedBlock.UpdateBanner(optionalUpdate))
+    }
     add(HomeFeedBlock.QuickEntries)
     if (state.latestVideos.isNotEmpty()) {
       add(
@@ -145,6 +160,14 @@ fun HomeScreenContent(
         when (block) {
           HomeFeedBlock.BrandHero -> BrandHeroCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+          )
+
+          is HomeFeedBlock.UpdateBanner -> HomeUpdateBannerCard(
+            update = block.update,
+            language = state.language,
+            onInstallUpdate = onInstallUpdate,
+            onDismissUpdate = onDismissUpdate,
+            modifier = Modifier.padding(horizontal = 16.dp)
           )
 
           HomeFeedBlock.QuickEntries -> QuickEntriesSection(

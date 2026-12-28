@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import net.m4christ.app.core.player.PlayerUiState
 import net.m4christ.app.core.ui.components.MiniPlayerBar
+import net.m4christ.app.core.update.AvailableAppUpdate
+import net.m4christ.app.core.update.UpdateUrgency
 import net.m4christ.app.feature.home.HomeScreenContent
 import net.m4christ.app.feature.home.HomeUiState
 import org.junit.Assert.assertEquals
@@ -164,5 +166,41 @@ class HomeAndNavigationUiTest {
       .assertHeightIsAtLeast(48.dp)
       .performClick()
     assertTrue(stopped)
+  }
+
+  @Test
+  fun homeScreen_whenOptionalUpdateAvailable_rendersBannerAndFiresInstallOrDismiss() {
+    val sampleUpdate = AvailableAppUpdate(
+      latestVersionCode = 4,
+      latestVersionName = "1.1.0",
+      urgency = UpdateUrgency.OPTIONAL,
+      releaseNotesZhCn = "• 新增应用内版本更新提醒",
+      releaseNotesZhTw = "• 新增應用程式內版本更新提醒"
+    )
+
+    var installed: AvailableAppUpdate? = null
+    var dismissed: AvailableAppUpdate? = null
+
+    composeTestRule.setContent {
+      LocalizedTestTheme {
+        HomeScreenContent(
+          state = HomeUiState(
+            isRefreshing = false,
+            promptedOptionalUpdate = sampleUpdate
+          ),
+          onInstallUpdate = { installed = it },
+          onDismissUpdate = { dismissed = it }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("发现新版本 v1.1.0").assertIsDisplayed()
+    composeTestRule.onNodeWithText("• 新增应用内版本更新提醒").assertIsDisplayed()
+
+    composeTestRule.onNodeWithText("立即更新").performClick()
+    assertEquals(sampleUpdate, installed)
+
+    composeTestRule.onNodeWithText("稍后提醒").performClick()
+    assertEquals(sampleUpdate, dismissed)
   }
 }

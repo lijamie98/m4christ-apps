@@ -1,8 +1,10 @@
 package net.m4christ.app.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Locale
 import net.m4christ.app.core.model.AppLanguage
@@ -20,6 +23,8 @@ import net.m4christ.app.core.model.DownloadFormat
 import net.m4christ.app.core.model.StorageUsage
 import net.m4christ.app.core.model.UserPreferences
 import net.m4christ.app.core.model.localized
+import net.m4christ.app.core.update.AvailableAppUpdate
+import net.m4christ.app.core.update.UpdateUrgency
 import net.m4christ.app.feature.home.HomeScreenContent
 import net.m4christ.app.feature.home.HomeUiState
 import net.m4christ.app.feature.settings.SettingsScreenContent
@@ -168,5 +173,61 @@ class SettingsAndLocalizationUiTest {
     composeTestRule.onNodeWithText("離線下載").assertIsDisplayed()
     composeTestRule.onNodeWithText("已下載").assertIsDisplayed()
     composeTestRule.onNodeWithText("聖言與祈禱：認識耶穌基督的救恩").assertIsDisplayed()
+  }
+
+  @Test
+  fun settingsScreen_checkUpdateAndRequiredUpdateDialogRemainAccessibleAt200PercentFontScale() {
+    val requiredUpdate = AvailableAppUpdate(
+      latestVersionCode = 5,
+      latestVersionName = "1.2.0",
+      minSupportedVersionCode = 4,
+      urgency = UpdateUrgency.REQUIRED,
+      releaseNotesZhCn = "• 升级媒体接口兼容协议\n• 优化后台播放体验",
+      releaseNotesZhTw = "• 升級媒體介面相容協定\n• 優化背景播放體驗"
+    )
+
+    var checkedUpdates = false
+    var confirmedUpdate: AvailableAppUpdate? = null
+    var openedOfflineDownloads = false
+    var showDialog by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      val baseDensity = LocalDensity.current
+      CompositionLocalProvider(
+        LocalDensity provides Density(baseDensity.density, fontScale = 2.0f)
+      ) {
+        LocalizedTestTheme {
+          SettingsScreenContent(
+            state = SettingsUiState(
+              availableUpdate = requiredUpdate,
+              activeUpdateDialog = if (showDialog) requiredUpdate else null
+            ),
+            onCheckForUpdates = {
+              checkedUpdates = true
+              showDialog = true
+            },
+            onConfirmUpdate = { confirmedUpdate = it },
+            onOpenOfflineDownloadsFromRequiredUpdate = { openedOfflineDownloads = true }
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithText("可升级至新版本 v1.2.0")
+      .performScrollTo()
+      .assertIsDisplayed()
+    composeTestRule.onNodeWithText("检查更新")
+      .performScrollTo()
+      .performClick()
+    assertTrue(checkedUpdates)
+
+    composeTestRule.onNodeWithText("需要更新应用 (v1.2.0)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("前往离线下载")
+      .performScrollTo()
+      .performClick()
+    assertTrue(openedOfflineDownloads)
+
+    composeTestRule.onNodeWithText("立即更新").performClick()
+    assertEquals(requiredUpdate, confirmedUpdate)
   }
 }

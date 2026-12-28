@@ -43,7 +43,9 @@ data class UserPreferences(
   val storageLimitBytes: Long = DEFAULT_STORAGE_LIMIT_BYTES,
   val autoCleanConsented: Boolean = false,
   val wifiOnlyDownloads: Boolean = true,
-  val defaultDownloadFormat: DownloadFormat = DownloadFormat.VIDEO_SD
+  val defaultDownloadFormat: DownloadFormat = DownloadFormat.VIDEO_SD,
+  val dismissedUpdateVersionCode: Int = 0,
+  val dismissedUpdateAtEpochMs: Long = 0L
 ) {
   val isUnlimitedStorage: Boolean
     get() = storageLimitBytes <= UNLIMITED_STORAGE_BYTES

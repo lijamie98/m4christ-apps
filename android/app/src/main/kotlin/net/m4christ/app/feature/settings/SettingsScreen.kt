@@ -54,7 +54,9 @@ import net.m4christ.app.core.model.DownloadFormat
 import net.m4christ.app.core.model.Formatters
 import net.m4christ.app.core.model.StorageUsage
 import net.m4christ.app.core.model.UserPreferences
+import net.m4christ.app.core.ui.components.AppUpdateDialog
 import net.m4christ.app.core.ui.components.LowerStorageLimitDialog
+import net.m4christ.app.core.update.AvailableAppUpdate
 
 @Composable
 fun SettingsScreen(
@@ -63,6 +65,7 @@ fun SettingsScreen(
   viewModel: SettingsViewModel = hiltViewModel()
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
 
   SettingsScreenContent(
     state = state,
@@ -77,6 +80,22 @@ fun SettingsScreen(
     onSetWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
     onSetDefaultDownloadFormat = viewModel::setDefaultDownloadFormat,
     onClearCache = viewModel::clearCache,
+    onCheckForUpdates = {
+      viewModel.checkForUpdates(
+        onUpToDate = { currentVer ->
+          onShowMessage(context.getString(R.string.settings_update_up_to_date, currentVer))
+        },
+        onCheckFailed = {
+          onShowMessage(context.getString(R.string.settings_update_check_failed))
+        }
+      )
+    },
+    onConfirmUpdate = { update -> viewModel.confirmUpdateFromDialog(context, update) },
+    onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+    onOpenOfflineDownloadsFromRequiredUpdate = {
+      viewModel.dismissUpdateDialog()
+      onNavigateToDownloads()
+    },
     onShowMessage = onShowMessage
   )
 }
@@ -94,6 +113,10 @@ fun SettingsScreenContent(
   onSetWifiOnlyDownloads: (Boolean) -> Unit = {},
   onSetDefaultDownloadFormat: (DownloadFormat) -> Unit = {},
   onClearCache: (() -> Unit) -> Unit = {},
+  onCheckForUpdates: () -> Unit = {},
+  onConfirmUpdate: (AvailableAppUpdate) -> Unit = {},
+  onDismissUpdateDialog: () -> Unit = {},
+  onOpenOfflineDownloadsFromRequiredUpdate: () -> Unit = {},
   onShowMessage: (String) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -296,6 +319,14 @@ fun SettingsScreenContent(
         text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
         style = MaterialTheme.typography.bodyMedium
       )
+      state.availableUpdate?.let { candidate ->
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = stringResource(R.string.settings_about_new_version_hint, candidate.latestVersionName),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary
+        )
+      }
       Spacer(modifier = Modifier.height(4.dp))
       Text(
         text = stringResource(R.string.settings_about_website),
@@ -303,16 +334,32 @@ fun SettingsScreenContent(
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
       Spacer(modifier = Modifier.height(10.dp))
-      OutlinedButton(
-        onClick = {
-          runCatching {
-            context.startActivity(
-              Intent(Intent.ACTION_VIEW, Uri.parse("https://www.m4christ.net"))
-            )
-          }
-        }
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Text(text = stringResource(R.string.settings_about_open_web))
+        Button(
+          onClick = onCheckForUpdates,
+          enabled = !state.isCheckingUpdate
+        ) {
+          val label = if (state.isCheckingUpdate) {
+            stringResource(R.string.settings_about_checking_update)
+          } else {
+            stringResource(R.string.settings_about_check_update)
+          }
+          Text(text = label)
+        }
+        OutlinedButton(
+          onClick = {
+            runCatching {
+              context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.m4christ.net"))
+              )
+            }
+          }
+        ) {
+          Text(text = stringResource(R.string.settings_about_open_web))
+        }
       }
     }
   }
@@ -384,6 +431,21 @@ fun SettingsScreenContent(
       onConsentCleanAndApply = onConfirmLowerLimitWithConsentCleanup,
       onApplyAndManageManually = onApplyLowerLimitWithoutDeleting,
       onDismiss = onDismissLowerLimitDialog
+    )
+  }
+
+  // Manual or available app update dialog
+  state.activeUpdateDialog?.let { update ->
+    AppUpdateDialog(
+      update = update,
+      language = state.preferences.language,
+      onConfirmUpdate = onConfirmUpdate,
+      onDismissOptional = onDismissUpdateDialog,
+      onOpenOfflineDownloads = if (update.isRequired) {
+        onOpenOfflineDownloadsFromRequiredUpdate
+      } else {
+        null
+      }
     )
   }
 }

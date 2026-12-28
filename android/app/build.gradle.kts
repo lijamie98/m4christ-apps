@@ -1,5 +1,15 @@
 import com.android.build.api.variant.impl.VariantOutputImpl
+import groovy.json.JsonGenerator
+import groovy.json.JsonOutput
+import java.security.MessageDigest
 import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
 
 plugins {
   alias(libs.plugins.android.application)
@@ -110,9 +120,28 @@ android {
     applicationId = "net.m4christ.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = 3
+    versionName = "1.0.2"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("direct") {
+      dimension = "distribution"
+      isDefault = true
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
+    }
+    create("play") {
+      dimension = "distribution"
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+    }
+  }
+
+  playConfigs {
+    register("direct") {
+      enabled.set(false)
+    }
   }
 
   androidResources {
@@ -183,10 +212,17 @@ android {
 
 androidComponents {
   onVariants { variant ->
+    val isPlayFlavor = variant.flavorName == "play"
     variant.outputs.forEach { output ->
       if (output is VariantOutputImpl) {
         output.outputFileName.set(
-          output.versionName.map { version -> "m4christ-app-$version.apk" }
+          output.versionName.map { version ->
+            if (isPlayFlavor) {
+              "m4christ-app-play-$version.apk"
+            } else {
+              "m4christ-app-$version.apk"
+            }
+          }
         )
       }
     }
@@ -216,6 +252,95 @@ play {
       .orElse(providers.environmentVariable("M4CHRIST_PLAY_TRACK"))
       .orElse("internal")
   )
+}
+
+abstract class GenerateVersionManifestTask : DefaultTask() {
+  @get:Input
+  abstract val latestVersionCode: Property<Int>
+
+  @get:Input
+  abstract val latestVersionName: Property<String>
+
+  @get:Input
+  abstract val minSupportedVersionCode: Property<Int>
+
+  @get:InputFile
+  abstract val apkFile: RegularFileProperty
+
+  @get:InputFile
+  abstract val releaseNotesZhCnFile: RegularFileProperty
+
+  @get:InputFile
+  abstract val releaseNotesZhTwFile: RegularFileProperty
+
+  @get:OutputFile
+  abstract val outputManifestFile: RegularFileProperty
+
+  @TaskAction
+  fun generate() {
+    val apk = apkFile.get().asFile
+    require(apk.isFile) { "Direct release APK not found at ${apk.absolutePath}" }
+
+    val digest = MessageDigest.getInstance("SHA-256")
+    apk.inputStream().buffered().use { input ->
+      val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+      while (true) {
+        val read = input.read(buffer)
+        if (read <= 0) break
+        digest.update(buffer, 0, read)
+      }
+    }
+    val sha256Hex = digest.digest().joinToString("") { "%02x".format(it) }
+
+    val versionName = latestVersionName.get()
+    val zhCnNotes = releaseNotesZhCnFile.get().asFile.readText(Charsets.UTF_8).trim()
+    val zhTwNotes = releaseNotesZhTwFile.get().asFile.readText(Charsets.UTF_8).trim()
+
+    val payload = linkedMapOf(
+      "schemaVersion" to 1,
+      "android" to linkedMapOf(
+        "latestVersionCode" to latestVersionCode.get(),
+        "latestVersionName" to versionName,
+        "minSupportedVersionCode" to minSupportedVersionCode.get(),
+        "apkUrl" to "https://www.m4christ.net/app/m4christ-app-$versionName.apk",
+        "fallbackApkUrl" to "https://github.com/lijamie98/m4christ-apps/releases/download/v$versionName/m4christ-app-$versionName.apk",
+        "releasePageUrl" to "https://www.m4christ.net",
+        "sha256" to sha256Hex,
+        "releaseNotes" to linkedMapOf(
+          "zh-CN" to zhCnNotes,
+          "zh-TW" to zhTwNotes
+        )
+      )
+    )
+
+    val outFile = outputManifestFile.get().asFile
+    outFile.parentFile?.mkdirs()
+    val jsonString = JsonGenerator.Options()
+      .disableUnicodeEscaping()
+      .build()
+      .toJson(payload)
+    outFile.writeText(JsonOutput.prettyPrint(jsonString, true) + "\n", Charsets.UTF_8)
+  }
+}
+
+val appVersionCode = android.defaultConfig.versionCode ?: 1
+val appVersionName = android.defaultConfig.versionName ?: "1.0.0"
+val configuredMinSupportedVersionCode = providers.gradleProperty("minSupportedVersionCode")
+  .map { it.toInt() }
+  .orElse(2)
+
+tasks.register<GenerateVersionManifestTask>("generateDirectReleaseVersionManifest") {
+  description = "Generates version.json manifest with SHA-256 and localized release notes for direct APK releases."
+  group = "distribution"
+  dependsOn("assembleDirectRelease")
+
+  latestVersionCode.set(appVersionCode)
+  latestVersionName.set(appVersionName)
+  minSupportedVersionCode.set(configuredMinSupportedVersionCode)
+  apkFile.set(layout.buildDirectory.file("outputs/apk/direct/release/m4christ-app-$appVersionName.apk"))
+  releaseNotesZhCnFile.set(layout.projectDirectory.file("src/main/play/release-notes/zh-CN/default.txt"))
+  releaseNotesZhTwFile.set(layout.projectDirectory.file("src/main/play/release-notes/zh-TW/default.txt"))
+  outputManifestFile.set(layout.buildDirectory.file("outputs/apk/direct/release/version.json"))
 }
 
 dependencies {
@@ -264,6 +389,9 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.guava)
+
+  "playImplementation"(libs.google.play.app.update)
+  "playImplementation"(libs.google.play.app.update.ktx)
 
   testImplementation(libs.junit)
   testImplementation(libs.icu4j)

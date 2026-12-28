@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -50,6 +51,8 @@ class PreferencesRepository @Inject constructor(
     val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
     val DEFAULT_DOWNLOAD_FORMAT = stringPreferencesKey("default_download_format")
     val VIDEOS_ETAG = stringPreferencesKey("videos_etag")
+    val DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
+    val DISMISSED_UPDATE_AT_EPOCH_MS = longPreferencesKey("dismissed_update_at_epoch_ms")
   }
 
   private val geoIpMutex = Mutex()
@@ -74,7 +77,9 @@ class PreferencesRepository @Inject constructor(
         wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: true,
         defaultDownloadFormat = prefs[Keys.DEFAULT_DOWNLOAD_FORMAT]
           ?.let { DownloadFormat.fromCode(it) }
-          ?: DownloadFormat.VIDEO_SD
+          ?: DownloadFormat.VIDEO_SD,
+        dismissedUpdateVersionCode = prefs[Keys.DISMISSED_UPDATE_VERSION_CODE] ?: 0,
+        dismissedUpdateAtEpochMs = prefs[Keys.DISMISSED_UPDATE_AT_EPOCH_MS] ?: 0L
       )
     }
 
@@ -216,6 +221,13 @@ class PreferencesRepository @Inject constructor(
       } else {
         prefs[Keys.VIDEOS_ETAG] = etag
       }
+    }
+  }
+
+  suspend fun setDismissedUpdate(versionCode: Int, dismissedAtEpochMs: Long) {
+    context.userPreferencesDataStore.edit { prefs ->
+      prefs[Keys.DISMISSED_UPDATE_VERSION_CODE] = versionCode
+      prefs[Keys.DISMISSED_UPDATE_AT_EPOCH_MS] = dismissedAtEpochMs
     }
   }
 }

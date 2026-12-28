@@ -1,4 +1,5 @@
-Initial release of M4Christ (認識基督 / 认识基督):
+M4Christ (認識基督 / 认识基督) v1.0.2:
+• Added in-app version update prompts and manual "Check for Updates" in Settings
 • Browse Chinese gospel sermons, featured sections, and series playlists
 • Fullscreen video streaming and background lock-screen audio playback
 • Offline MP3 and SD/HD MP4 downloads with configurable storage limit

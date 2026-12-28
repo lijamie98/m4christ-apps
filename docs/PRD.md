@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.8 (GeoIP YouTube IFrame embed default outside China + website SD fallback, fullscreen video playback, HD reserved for offline downloads, v1.0.1) |
-| **Date** | 2026-12-26 |
+| **Status** | Draft v0.9 (Dual-channel `direct` & `play` update system, GeoIP YouTube IFrame embed default outside China + website SD fallback, fullscreen video playback, HD reserved for offline downloads, v1.0.2) |
+| **Date** | 2026-12-27 |
 | **Platform (Phase 1)** | Android (iOS planned later) |
 | **UI Language** | GeoIP-initialized Chinese script (`TW`/`HK`/`MO` → Traditional Chinese 繁體中文; elsewhere → Simplified Chinese 简体中文), with full UI + content switching & cross-script search |
 | **Data source** | API docs: `https://api.m4christ.net/docs/` (Swagger UI, spec at `/docs/doc.json` and `/openapi.json`) |
@@ -148,8 +148,17 @@ While **聚會時間 (Schedule)** and **文章 (Articles)** are out of scope for
 - **Feature-modular architecture:** Organize the codebase into independent feature modules/packages (`home`, `media`, `downloads`, `settings`) sharing common core networking, database, and UI theme layers, allowing future `schedule` and `articles` modules to plug in cleanly.
 - **Composable Home feed:** Build the Home screen from pluggable section/card blocks so Schedule and Articles cards can be added once their data sources (API endpoints or web content) are ready.
 
-### 5.9 Settings (設定)
-UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文), storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質: SD MP4, HD MP4, or MP3), clear cache (清除快取), and an About page (關於) with the app version and a link to `www.m4christ.net`.
+### 5.9 Settings (設定) & App Updates
+UI language (界面语言 / 介面語言: 简体中文 default or 繁體中文), storage limit (儲存空間上限), consent-based auto-clean preference (自動清理設定, off by default), Wi-Fi-only downloads (僅限 Wi-Fi 下載), default download format and quality (預設下載格式與畫質: SD MP4, HD MP4, or MP3), clear cache (清除快取), and an About section (關於) showing the current app version, a manual **檢查更新 / 检查更新 (Check for Updates)** button, and a link to `www.m4christ.net`.
+
+### 5.10 App Distribution & Update Strategy
+To serve both global **Google Play** users and **Mainland China / direct-APK** users while complying strictly with Google Play policies:
+- **Two Gradle distribution flavors (`direct` and `play`):**
+  - **`play` flavor** (`.aab` uploaded to Google Play Console): uses Google's official **Play In-App Updates API** (`AppUpdateType.FLEXIBLE` for soft updates, `AppUpdateType.IMMEDIATE` for required updates) and contains zero external APK download URLs.
+  - **`direct` flavor** (`m4christ-app-<versionName>.apk` with zero GMS dependencies): checks `https://www.m4christ.net/app/version.json` first (reachable in Mainland China) with automatic fallback to GitHub Releases (`version.json` asset and `/releases/latest` API), launching signed HTTPS APK upgrades via the system browser without requiring `REQUEST_INSTALL_PACKAGES`.
+- **Two-tier urgency & non-intrusive UX:**
+  - **Soft (`OPTIONAL`) updates** (`versionCode < latestVersionCode`): render a non-blocking banner card on Home with localized release notes and a 7-day snooze (`稍后提醒 / 稍後提醒`), never interrupting active video or audio playback.
+  - **Hard (`REQUIRED`) updates** (`versionCode < minSupportedVersionCode`): display a mandatory update dialog when not actively playing media, while preserving a **前往離線下載 / 前往离线下载** escape hatch so offline users can always play their already-downloaded sermons.
 
 ## 6. Non-Functional Requirements
 

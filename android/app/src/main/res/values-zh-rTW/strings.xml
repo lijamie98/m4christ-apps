@@ -149,4 +149,23 @@
     <string name="settings_about_version">應用程式版本：%1$s</string>
     <string name="settings_about_website">官方網站：www.m4christ.net</string>
     <string name="settings_about_open_web">造訪認識基督網站</string>
+    <string name="settings_about_check_update">檢查更新</string>
+    <string name="settings_about_checking_update">正在檢查更新…</string>
+    <string name="settings_about_new_version_hint">可升級至新版本 v%1$s</string>
+    <string name="settings_update_up_to_date">目前已是最新版本 (v%1$s)</string>
+    <string name="settings_update_check_failed">無法檢查更新，請檢查網路連線後重試</string>
+
+    <!-- App Updates -->
+    <string name="update_banner_title">發現新版本 v%1$s</string>
+    <string name="update_banner_desc">建議升級至最新版本以獲得更佳體驗與功能修復。</string>
+    <string name="update_action_view_or_install">立即更新</string>
+    <string name="update_action_later">稍後提醒</string>
+    <string name="update_dialog_optional_title">有新版本可用 (v%1$s)</string>
+    <string name="update_dialog_required_title">需要更新應用程式 (v%1$s)</string>
+    <string name="update_dialog_optional_message">認識基督已發布新版本 v%1$s（目前版本 v%2$s）。更新不會影響您已下載的離線影音。</string>
+    <string name="update_dialog_required_message">認識基督已發布必要更新 v%1$s（目前版本 v%2$s），請升級以繼續線上瀏覽與播放。您仍可離線收聽已下載的內容。</string>
+    <string name="update_dialog_notes_header">更新內容</string>
+    <string name="update_action_open_offline_downloads">前往離線下載</string>
+    <string name="update_downloaded_ready_notice">新版本已在背景下載完成</string>
+    <string name="update_action_restart_apply">重新啟動完成更新</string>
 </resources>

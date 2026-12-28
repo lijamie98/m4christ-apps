@@ -1,5 +1,6 @@
 package net.m4christ.app.feature.navigation
 
+import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,17 +50,25 @@ import androidx.navigation.navArgument
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.m4christ.app.R
+import net.m4christ.app.core.datastore.PreferencesRepository
+import net.m4christ.app.core.model.AppLanguage
 import net.m4christ.app.core.model.Formatters
 import net.m4christ.app.core.player.PlayerController
 import net.m4christ.app.core.player.PlayerUiState
 import net.m4christ.app.core.storage.AutoCleanNotice
 import net.m4christ.app.core.storage.DownloadAlertState
 import net.m4christ.app.core.storage.DownloadController
+import net.m4christ.app.core.ui.components.AppUpdateDialog
 import net.m4christ.app.core.ui.components.DownloadQuotaAlertDialog
 import net.m4christ.app.core.ui.components.MiniPlayerBar
+import net.m4christ.app.core.update.AppUpdateCoordinator
+import net.m4christ.app.core.update.AvailableAppUpdate
 import net.m4christ.app.feature.downloads.DownloadsScreen
 import net.m4christ.app.feature.home.HomeScreen
 import net.m4christ.app.feature.media.MediaScreen
@@ -94,12 +104,37 @@ private object AppRoutes {
 @HiltViewModel
 class AppShellViewModel @Inject constructor(
   private val playerController: PlayerController,
-  private val downloadController: DownloadController
+  private val downloadController: DownloadController,
+  private val appUpdateCoordinator: AppUpdateCoordinator,
+  preferencesRepository: PreferencesRepository
 ) : ViewModel() {
 
   val playerState: StateFlow<PlayerUiState> = playerController.uiState
   val downloadAlertState: StateFlow<DownloadAlertState?> = downloadController.alertState
   val autoCleanNotices: SharedFlow<AutoCleanNotice> = downloadController.autoCleanNotices
+  val downloadedUpdateReady: StateFlow<Boolean> = appUpdateCoordinator.downloadedUpdateReady
+
+  val appLanguage: StateFlow<AppLanguage> = preferencesRepository.preferencesFlow
+    .map { it.language }
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = AppLanguage.SIMPLIFIED_CHINESE
+    )
+
+  val requiredUpdate: StateFlow<AvailableAppUpdate?> = appUpdateCoordinator.availableUpdate
+    .map { candidate -> candidate?.takeIf { it.isRequired } }
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = null
+    )
+
+  init {
+    viewModelScope.launch {
+      appUpdateCoordinator.checkOnStartupIfNeeded()
+    }
+  }
 
   fun togglePlayPause() = playerController.togglePlayPause()
 
@@ -114,6 +149,14 @@ class AppShellViewModel @Inject constructor(
   }
 
   fun dismissDownloadAlert() = downloadController.dismissAlert()
+
+  fun triggerUpdate(context: Context, update: AvailableAppUpdate) {
+    appUpdateCoordinator.triggerUpdate(context, update)
+  }
+
+  fun completeDownloadedUpdate() {
+    appUpdateCoordinator.completeDownloadedUpdate()
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +170,9 @@ fun M4ChristAppShell(
 
   val playerState by shellViewModel.playerState.collectAsStateWithLifecycle()
   val downloadAlert by shellViewModel.downloadAlertState.collectAsStateWithLifecycle()
+  val requiredUpdate by shellViewModel.requiredUpdate.collectAsStateWithLifecycle()
+  val appLanguage by shellViewModel.appLanguage.collectAsStateWithLifecycle()
+  val downloadedUpdateReady by shellViewModel.downloadedUpdateReady.collectAsStateWithLifecycle()
 
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -143,13 +189,32 @@ fun M4ChristAppShell(
     }
   }
 
+  LaunchedEffect(downloadedUpdateReady) {
+    if (downloadedUpdateReady) {
+      val result = snackbarHostState.showSnackbar(
+        message = context.getString(R.string.update_downloaded_ready_notice),
+        actionLabel = context.getString(R.string.update_action_restart_apply)
+      )
+      if (result == SnackbarResult.ActionPerformed) {
+        shellViewModel.completeDownloadedUpdate()
+      }
+    }
+  }
+
   val topLevelRoutes = remember { TopLevelDestination.entries.map { it.route }.toSet() }
   val isTopLevel = currentRoute == null || currentRoute in topLevelRoutes
   var isVideoFullscreen by rememberSaveable { mutableStateOf(false) }
+  var offlineDownloadsBypassActive by rememberSaveable { mutableStateOf(false) }
 
   LaunchedEffect(currentRoute) {
     if (currentRoute != AppRoutes.VIDEO_DETAIL && isVideoFullscreen) {
       isVideoFullscreen = false
+    }
+    if (offlineDownloadsBypassActive &&
+      currentRoute != TopLevelDestination.DOWNLOADS.route &&
+      currentRoute != AppRoutes.VIDEO_DETAIL
+    ) {
+      offlineDownloadsBypassActive = false
     }
   }
 
@@ -321,6 +386,21 @@ fun M4ChristAppShell(
       onOpenManageDownloads = { navigateTopLevel(TopLevelDestination.DOWNLOADS.route) },
       onOpenStorageSettings = { navController.navigate(AppRoutes.SETTINGS) },
       onDismiss = shellViewModel::dismissDownloadAlert
+    )
+  }
+
+  val isActivelyPlayingMedia = playerState.hasActiveMedia && playerState.isPlaying
+  requiredUpdate?.takeIf {
+    !isVideoFullscreen && !isActivelyPlayingMedia && !offlineDownloadsBypassActive
+  }?.let { mandatoryUpdate ->
+    AppUpdateDialog(
+      update = mandatoryUpdate,
+      language = appLanguage,
+      onConfirmUpdate = { update -> shellViewModel.triggerUpdate(context, update) },
+      onOpenOfflineDownloads = {
+        offlineDownloadsBypassActive = true
+        navigateTopLevel(TopLevelDestination.DOWNLOADS.route)
+      }
     )
   }
 }
