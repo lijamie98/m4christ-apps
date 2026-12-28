@@ -32,8 +32,10 @@ Follow the exact same separation of concerns already used for sermon downloads (
 
 ```mermaid
 flowchart LR
-  subgraph ReleasePipeline["Release Promotion (just kube publish-android-release)"]
-    GH["Private GitHub Release (lijamie98/m4christ-apps vX.Y.Z)"] -->|"1. Download APK + version.json & verify SHA-256"| HostDir["/mnt/data/m4christ-video/app/ (or s3://m4christ-media/app/)"]
+  subgraph ReleasePipeline["Automated GitHub Actions Pull Pipeline"]
+    GH["Private GitHub Release (lijamie98/m4christ-apps vX.Y.Z)"] -->|"1. release:published -> repository_dispatch"| V2Action["m4christ-v2 GitHub Action (sync-android-release.yml)"]
+    V2Action -->|"2. POST /api/internal/app-release/sync (Bearer secret)"| GoAPI
+    GoAPI -->|"3. Outbound stream APK + version.json & verify SHA-256"| HostDir["/mnt/data/m4christ-video/app/ (or s3://m4christ-media/app/)"]
   end
 
   subgraph Cluster["m4christ-v2 Production (AWS ap-east-1)"]
@@ -41,7 +43,7 @@ flowchart LR
     Web["m4christ-web Next.js (www.m4christ.net)"] -->|"GET /app/version.json (60s revalidate proxy)"| NginxVideo
     Web -->|"GET/HEAD /app/m4christ-app-X.Y.Z.apk (HTTP 307)"| NginxVideo
     Web -->|"GET /download/app (HTTP 302 latest)"| NginxVideo
-    GoAPI["api Go Gateway (api.m4christ.net/api/app/version)"] -->|"60s TTL cache"| NginxVideo
+    GoAPI["api Go Gateway (api.m4christ.net)"] -->|"60s TTL cache"| NginxVideo
   end
 
   AndroidDirect["Android Direct APK Client"] -->|"1. GET /app/version.json"| Web
@@ -226,51 +228,14 @@ Add `GET /api/app/version` in `api/handlers.go` (documented via `swaggo/swag` an
 4. Atomically promote `version.json.tmp` -> `version.json` (`mv -f`) so readers never observe a truncated JSON file.
 5. Prune old APKs while keeping the **last 3 versions** on disk (~13 MB total) for instant rollback.
 
-### `kube/justfile` Automation Recipe
+### Automated GitHub Actions Release Trigger -> Outbound Cluster Pull
 
-Add a single repeatable command in `kube/justfile` to pull from the private `lijamie98/m4christ-apps` GitHub Release and publish to the production server:
+Because `ip-172-31-11-85` (`t4g.medium`) sits behind the `10.66.66.0/24` VPN without public SSH access from GitHub-hosted runners, releases are promoted automatically via an outbound pull pipeline (detailed in [GITHUB_ACTIONS_RELEASE_SYNC_DESIGN.md](./GITHUB_ACTIONS_RELEASE_SYNC_DESIGN.md)):
 
-```just
-# Publish an Android release from private lijamie98/m4christ-apps GitHub Releases to video.m4christ.net
-publish-android-release tag:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    tmpdir="$(mktemp -d)"
-    trap 'rm -rf "$tmpdir"' EXIT
-
-    gh release download "{{tag}}" \
-      --repo lijamie98/m4christ-apps \
-      --pattern "m4christ-app-*.apk" \
-      --pattern "version.json" \
-      --dir "$tmpdir"
-
-    apk_file="$(ls "$tmpdir"/m4christ-app-*.apk | head -n 1)"
-    apk_name="$(basename "$apk_file")"
-    expected_sha="$(jq -r '.android.sha256' "$tmpdir/version.json")"
-    actual_sha="$(shasum -a 256 "$apk_file" | awk '{print $1}')"
-
-    if [[ "$expected_sha" != "$actual_sha" ]]; then
-      echo "ERROR: SHA-256 mismatch! version.json=$expected_sha vs apk=$actual_sha" >&2
-      exit 1
-    fi
-
-    # Rewrite fallbackApkUrl to public CDN origin (since m4christ-apps GitHub repo is private)
-    jq --arg fallback "https://video.m4christ.net/app/$apk_name" \
-       --arg page "https://www.m4christ.net/app" \
-       '.android.fallbackApkUrl = $fallback | .android.releasePageUrl = $page' \
-       "$tmpdir/version.json" > "$tmpdir/version.prod.json"
-
-    # 1. Upload APK first
-    scp "$apk_file" "$PROD_HOST:/mnt/data/m4christ-video/app/$apk_name"
-
-    # 2. Verify live CDN HTTP 200 before exposing version.json
-    curl -fsSI "https://video.m4christ.net/app/$apk_name" >/dev/null
-
-    # 3. Atomically swap version.json
-    scp "$tmpdir/version.prod.json" "$PROD_HOST:/mnt/data/m4christ-video/app/version.json.tmp"
-    ssh "$PROD_HOST" "mv -f /mnt/data/m4christ-video/app/version.json.tmp /mnt/data/m4christ-video/app/version.json"
-    echo "Published $apk_name and updated version.json successfully."
-```
+1. **`lijamie98/m4christ-apps` (`.github/workflows/dispatch-release-to-server.yml`):** Triggered automatically on `release: types: [published]` (or manual `workflow_dispatch`). Verifies that `m4christ-app-<version>.apk` matches `.android.sha256` and `.android.latestVersionName` in `version.json`, then fires a `repository_dispatch` (`event_type: android-app-release`) to `lijamie98/m4christ-v2`.
+2. **`lijamie98/m4christ-v2` (`.github/workflows/sync-android-release.yml`):** Receives `repository_dispatch` (or manual `workflow_dispatch` for rollbacks) and calls `POST https://api.m4christ.net/api/internal/app-release/sync` authenticated via `Bearer $APP_RELEASE_SYNC_SECRET`.
+3. **Outbound Pull in Go `api/` (`api/app_release_sync.go`):** Using a read-only fine-grained PAT (`GITHUB_APPS_RELEASE_READ_TOKEN`, `Contents: Read-only` on `lijamie98/m4christ-apps`), `api` streams the `.apk` in 32 KB buffers (< 100 KB RAM overhead inside its `32Mi` pod limit) to `/mnt/data/m4christ-video/app/.m4christ-app-<ver>.apk.tmp`, verifies SHA-256, atomically renames the `.apk` first, confirms internal `http://nginx-video-service/app/m4christ-app-<ver>.apk` returns `200 OK`, rewrites `fallbackApkUrl` -> `https://video.m4christ.net/app/m4christ-app-<ver>.apk`, atomically swaps `version.json` last, and prunes older APKs beyond the newest 3 releases.
+4. **Public Smoke Check:** The `m4christ-v2` GitHub Action verifies `https://video.m4christ.net/app/version.json` and `https://www.m4christ.net/app/m4christ-app-<ver>.apk` (`307` -> `200 OK`).
 
 ---
 
@@ -301,6 +266,6 @@ In `just kube publish-android-release`, `scp` simply becomes two `aws s3 cp` com
 - [ ] **`kube/nginx-video`:** Create `/mnt/data/m4christ-video/app/` on prod host; add `/app/version.json` and `/app/*.apk` locations (`gzip off`, `Cache-Control`, `.apk` MIME type) to `kube/nginx-video/nginx.conf` and reload ConfigMap/pod.
 - [ ] **`web/` API routes:** Implement `web/src/app/app/version.json/route.ts`, `web/src/app/app/[filename]/route.ts` (`GET` + `HEAD` 307 redirect), and `web/src/app/download/app/route.ts` (`302` latest APK permalink).
 - [ ] **`web/` `/app` landing page:** Add Simplified/Traditional Chinese download page at `web/src/app/(frontend)/(main)/app/page.tsx` with LINE/WeChat external-browser guidance, release notes, and SHA-256 display.
-- [ ] **`kube/justfile`:** Add `publish-android-release <tag>` recipe with SHA-256 verification and atomic `version.json` promotion; publish `v1.0.2` as initial live manifest.
+- [ ] **Automated Release Sync (`api/` + GitHub Actions):** Mount `/mnt/data/m4christ-video/app` on `api`, implement `POST /api/internal/app-release/sync` outbound GitHub pull handler, and add `.github/workflows/sync-android-release.yml` (triggered by `m4christ-apps` `release: [published]` via `repository_dispatch`); sync `v1.0.2` as initial live manifest.
 - [ ] **`api/` (Optional Phase 1.1 / iOS prep):** Expose `GET /api/app/version` in `api/handlers.go` + OpenAPI spec (`api/docs/docs.go`).
 - [ ] **`docs/rfcs/0002-s3-cloudfront-media-storage.md`:** Add `app/` prefix row to §3.1 S3/CloudFront path table.
