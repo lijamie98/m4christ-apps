@@ -1,6 +1,6 @@
-M4Christ (認識基督 / 认识基督) v1.0.2:
-• Added in-app version update prompts and manual "Check for Updates" in Settings
-• Browse Chinese gospel sermons, featured sections, and series playlists
+M4Christ (認識基督 / 认识基督) v1.0.3:
+• Improved official website (m4christ.net) version manifest sync and in-app update checks
+• Home update banner and manual "Check for Updates" in Settings
 • Fullscreen video streaming and background lock-screen audio playback
 • Offline MP3 and SD/HD MP4 downloads with configurable storage limit
 • Traditional & Simplified Chinese switching and cross-script search
