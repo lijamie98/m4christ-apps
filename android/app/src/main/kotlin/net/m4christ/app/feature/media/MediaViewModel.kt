@@ -174,11 +174,13 @@ class PlaylistDetailViewModel @Inject constructor(
   }.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5_000),
-    initialValue = PlaylistDetailUiState(isRefreshing = true)
+    initialValue = PlaylistDetailUiState()
   )
 
   init {
-    refresh()
+    viewModelScope.launch {
+      catalogRepository.refreshPlaylistDetail(playlistId)
+    }
   }
 
   fun selectSortOption(option: MediaSortOption) {

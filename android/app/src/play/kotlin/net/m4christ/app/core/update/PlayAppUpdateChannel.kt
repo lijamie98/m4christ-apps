@@ -18,11 +18,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,11 +50,14 @@ class PlayAppUpdateChannel @Inject constructor(
     }
   }
 
-  private val metadataClient: OkHttpClient = okHttpClient.newBuilder()
-    .connectTimeout(3_000, TimeUnit.MILLISECONDS)
-    .readTimeout(3_000, TimeUnit.MILLISECONDS)
-    .callTimeout(4_500, TimeUnit.MILLISECONDS)
-    .build()
+  private val metadataClient: OkHttpClient by lazy {
+    okHttpClient.newBuilder()
+      .dispatcher(createBackgroundUpdateHttpDispatcher())
+      .connectTimeout(2_500, TimeUnit.MILLISECONDS)
+      .readTimeout(2_500, TimeUnit.MILLISECONDS)
+      .callTimeout(3_500, TimeUnit.MILLISECONDS)
+      .build()
+  }
 
   private val _downloadedUpdateReady = MutableStateFlow(false)
   override val downloadedUpdateReady: StateFlow<Boolean> = _downloadedUpdateReady.asStateFlow()
@@ -69,86 +75,112 @@ class PlayAppUpdateChannel @Inject constructor(
     currentVersionCode: Int,
     currentVersionName: String
   ): UpdateCheckResult = withContext(Dispatchers.IO) {
-    val playInfo = appUpdateManager.appUpdateInfo.awaitOrNull()
-    cachedPlayUpdateInfo = playInfo
+    withTimeoutOrNull(TOTAL_CHECK_TIMEOUT_MS) {
+      coroutineScope {
+        val playInfoDeferred = async {
+          withTimeoutOrNull(PLAY_INFO_TIMEOUT_MS) {
+            runCatching { appUpdateManager.appUpdateInfo.awaitOrNull() }.getOrNull()
+          }
+        }
+        val metadataDeferred = async {
+          if (appContext.hasActiveInternetCapability()) {
+            fetchOptionalReleaseMetadata(VersionManifestEvaluator.PRIMARY_MANIFEST_URL)
+              ?: fetchOptionalReleaseMetadata(VersionManifestEvaluator.FALLBACK_MANIFEST_URL)
+          } else {
+            null
+          }
+        }
 
-    if (playInfo?.installStatus() == InstallStatus.DOWNLOADED) {
-      _downloadedUpdateReady.value = true
-    }
+        val playInfo = playInfoDeferred.await()
+        cachedPlayUpdateInfo = playInfo
 
-    val metadata = fetchOptionalReleaseMetadata()
-    val minSupported = metadata?.minSupportedVersionCode ?: 1
-    val isRequiredByPolicy = currentVersionCode < minSupported ||
-      (playInfo?.updatePriority() ?: 0) >= HIGH_PRIORITY_THRESHOLD
+        if (playInfo?.installStatus() == InstallStatus.DOWNLOADED) {
+          _downloadedUpdateReady.value = true
+        }
 
-    if (playInfo != null) {
-      val availability = playInfo.updateAvailability()
-      val isAvailable = availability == UpdateAvailability.UPDATE_AVAILABLE ||
-        availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+        val metadata = metadataDeferred.await()
+        val minSupported = metadata?.minSupportedVersionCode ?: 1
+        val isRequiredByPolicy = currentVersionCode < minSupported ||
+          (playInfo?.updatePriority() ?: 0) >= HIGH_PRIORITY_THRESHOLD
 
-      if (isAvailable) {
-        val playVersionCode = playInfo.availableVersionCode().takeIf { it > 0 }
-          ?: maxOf(currentVersionCode + 1, metadata?.latestVersionCode ?: 0)
-        val displayVersion = metadata?.latestVersionName
-          ?.let { VersionManifestEvaluator.stripVersionPrefix(it) }
-          ?.takeIf { it.isNotEmpty() && (metadata.latestVersionCode <= 0 || metadata.latestVersionCode == playVersionCode) }
-          ?: playVersionCode.toString()
+        if (playInfo != null) {
+          val availability = playInfo.updateAvailability()
+          val isAvailable = availability == UpdateAvailability.UPDATE_AVAILABLE ||
+            availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
 
-        return@withContext UpdateCheckResult.UpdateAvailable(
-          AvailableAppUpdate(
-            latestVersionCode = playVersionCode,
-            latestVersionName = displayVersion,
-            minSupportedVersionCode = minSupported,
-            urgency = if (isRequiredByPolicy) UpdateUrgency.REQUIRED else UpdateUrgency.OPTIONAL,
-            releaseNotesZhCn = metadata?.releaseNotes?.zhCn?.trim().orEmpty(),
-            releaseNotesZhTw = metadata?.releaseNotes?.zhTw?.trim().orEmpty()
+          if (isAvailable) {
+            val playVersionCode = playInfo.availableVersionCode().takeIf { it > 0 }
+              ?: maxOf(currentVersionCode + 1, metadata?.latestVersionCode ?: 0)
+            val displayVersion = metadata?.latestVersionName
+              ?.let { VersionManifestEvaluator.stripVersionPrefix(it) }
+              ?.takeIf {
+                it.isNotEmpty() &&
+                  (metadata.latestVersionCode <= 0 || metadata.latestVersionCode == playVersionCode)
+              }
+              ?: playVersionCode.toString()
+
+            return@coroutineScope UpdateCheckResult.UpdateAvailable(
+              AvailableAppUpdate(
+                latestVersionCode = playVersionCode,
+                latestVersionName = displayVersion,
+                minSupportedVersionCode = minSupported,
+                urgency = if (isRequiredByPolicy) UpdateUrgency.REQUIRED else UpdateUrgency.OPTIONAL,
+                releaseNotesZhCn = metadata?.releaseNotes?.zhCn?.trim().orEmpty(),
+                releaseNotesZhTw = metadata?.releaseNotes?.zhTw?.trim().orEmpty()
+              )
+            )
+          }
+
+          if (!isRequiredByPolicy) {
+            return@coroutineScope UpdateCheckResult.UpToDate(currentVersionName = currentVersionName)
+          }
+        }
+
+        // If currentVersionCode < minSupportedVersionCode (e.g. deprecated API contract), surface required Play Store update
+        if (metadata != null && currentVersionCode < minSupported) {
+          val latestCode = maxOf(metadata.latestVersionCode, minSupported)
+          val latestName = VersionManifestEvaluator.stripVersionPrefix(metadata.latestVersionName)
+            .ifEmpty { latestCode.toString() }
+          return@coroutineScope UpdateCheckResult.UpdateAvailable(
+            AvailableAppUpdate(
+              latestVersionCode = latestCode,
+              latestVersionName = latestName,
+              minSupportedVersionCode = minSupported,
+              urgency = UpdateUrgency.REQUIRED,
+              releaseNotesZhCn = metadata.releaseNotes.zhCn.trim(),
+              releaseNotesZhTw = metadata.releaseNotes.zhTw.trim()
+            )
           )
-        )
+        }
+
+        if (playInfo == null) {
+          UpdateCheckResult.Unavailable
+        } else {
+          UpdateCheckResult.UpToDate(currentVersionName = currentVersionName)
+        }
       }
-
-      if (!isRequiredByPolicy) {
-        return@withContext UpdateCheckResult.UpToDate(currentVersionName = currentVersionName)
-      }
-    }
-
-    // If currentVersionCode < minSupportedVersionCode (e.g. deprecated API contract), surface required Play Store update
-    if (metadata != null && currentVersionCode < minSupported) {
-      val latestCode = maxOf(metadata.latestVersionCode, minSupported)
-      val latestName = VersionManifestEvaluator.stripVersionPrefix(metadata.latestVersionName)
-        .ifEmpty { latestCode.toString() }
-      return@withContext UpdateCheckResult.UpdateAvailable(
-        AvailableAppUpdate(
-          latestVersionCode = latestCode,
-          latestVersionName = latestName,
-          minSupportedVersionCode = minSupported,
-          urgency = UpdateUrgency.REQUIRED,
-          releaseNotesZhCn = metadata.releaseNotes.zhCn.trim(),
-          releaseNotesZhTw = metadata.releaseNotes.zhTw.trim()
-        )
-      )
-    }
-
-    if (playInfo == null) {
-      UpdateCheckResult.Unavailable
-    } else {
-      UpdateCheckResult.UpToDate(currentVersionName = currentVersionName)
-    }
+    } ?: UpdateCheckResult.Unavailable
   }
 
   /**
    * Fetches only release notes and `minSupportedVersionCode` from `version.json` (ignoring APK URLs).
    */
-  private fun fetchOptionalReleaseMetadata(): AndroidVersionInfoDto? = runCatching {
-    val request = Request.Builder()
-      .url(VersionManifestEvaluator.PRIMARY_MANIFEST_URL)
-      .header("Accept", "application/json")
-      .get()
-      .build()
-    metadataClient.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) return@use null
+  private suspend fun fetchOptionalReleaseMetadata(url: String): AndroidVersionInfoDto? {
+    if (url.isBlank()) return null
+    val request = runCatching {
+      Request.Builder()
+        .url(url)
+        .header("Accept", "application/json")
+        .get()
+        .build()
+    }.getOrNull() ?: return null
+
+    return metadataClient.newCall(request).awaitMappedOrNull { response ->
+      if (!response.isSuccessful) return@awaitMappedOrNull null
       json.decodeFromString<AppVersionManifestDto>(response.body.string()).android
+        ?.takeIf { it.latestVersionCode > 0 || it.latestVersionName.isNotBlank() }
     }
-  }.getOrNull()
+  }
 
   override fun triggerUpdate(
     context: Context,
@@ -224,5 +256,7 @@ class PlayAppUpdateChannel @Inject constructor(
 
   companion object {
     private const val HIGH_PRIORITY_THRESHOLD = 4
+    private const val PLAY_INFO_TIMEOUT_MS = 3_500L
+    private const val TOTAL_CHECK_TIMEOUT_MS = 6_000L
   }
 }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -130,10 +131,8 @@ class AppShellViewModel @Inject constructor(
       initialValue = null
     )
 
-  init {
-    viewModelScope.launch {
-      appUpdateCoordinator.checkOnStartupIfNeeded()
-    }
+  fun startStartupUpdateCheck() {
+    appUpdateCoordinator.startStartupCheckInBackground()
   }
 
   fun togglePlayPause() = playerController.togglePlayPause()
@@ -177,6 +176,12 @@ fun M4ChristAppShell(
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
   val context = LocalContext.current
+
+  LaunchedEffect(Unit) {
+    // Let the initial UI frame render before kicking off the background version check.
+    withFrameNanos { }
+    shellViewModel.startStartupUpdateCheck()
+  }
 
   LaunchedEffect(Unit) {
     shellViewModel.autoCleanNotices.collect { notice ->

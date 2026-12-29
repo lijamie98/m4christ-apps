@@ -81,6 +81,7 @@ object VersionManifestEvaluator {
   const val DEFAULT_SNOOZE_COOLDOWN_MS: Long = 7L * 24L * 60L * 60L * 1_000L
 
   const val PRIMARY_MANIFEST_URL = "https://www.m4christ.net/app/version.json"
+  const val FALLBACK_MANIFEST_URL = "https://video.m4christ.net/app/version.json"
 
   fun evaluateAndroidInfo(
     info: AndroidVersionInfoDto,

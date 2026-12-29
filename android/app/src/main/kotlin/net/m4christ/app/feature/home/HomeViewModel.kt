@@ -97,7 +97,7 @@ class HomeViewModel @Inject constructor(
   }.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5_000),
-    initialValue = HomeUiState(isRefreshing = true)
+    initialValue = HomeUiState()
   )
 
   init {
@@ -106,10 +106,8 @@ class HomeViewModel @Inject constructor(
 
   private fun initialSync() {
     viewModelScope.launch {
-      isRefreshing.value = true
       val result = catalogRepository.refreshCatalog(force = false)
       hasRefreshError.value = result.isFailure
-      isRefreshing.value = false
     }
   }
 

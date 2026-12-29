@@ -1,10 +1,12 @@
 package net.m4christ.app.core.update
 
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
 import net.m4christ.app.core.network.NetworkModule
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -177,6 +179,112 @@ class DirectAppUpdateChannelTest {
       } finally {
         primaryServer.shutdown()
         githubServer.shutdown()
+      }
+    }
+
+  @Test
+  fun `checkForUpdate bypasses immediately with Unavailable when device is offline`() = runTest {
+    val primaryServer = MockWebServer()
+    primaryServer.start()
+    try {
+      val channel = DirectAppUpdateChannel(
+        okHttpClient = OkHttpClient(),
+        json = json,
+        primaryManifestUrl = primaryServer.url("/app/version.json").toString(),
+        githubManifestUrl = primaryServer.url("/github/version.json").toString(),
+        githubLatestReleaseApiUrl = primaryServer.url("/github/latest").toString(),
+        isNetworkAvailable = { false }
+      )
+
+      val result = channel.checkForUpdate(currentVersionCode = 7, currentVersionName = "1.0.6")
+      assertEquals(UpdateCheckResult.Unavailable, result)
+      assertEquals(0, primaryServer.requestCount)
+    } finally {
+      primaryServer.shutdown()
+    }
+  }
+
+  @Test
+  fun `checkForUpdate cancels hung request and bypasses with Unavailable on timeout`() = runTest {
+    val primaryServer = MockWebServer()
+    primaryServer.start()
+    try {
+      // Simulate unresponsive / blackholed endpoint that never responds
+      primaryServer.enqueue(
+        MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+      )
+
+      val channel = DirectAppUpdateChannel(
+        okHttpClient = OkHttpClient(),
+        json = json,
+        primaryManifestUrl = primaryServer.url("/app/version.json").toString(),
+        githubManifestUrl = "",
+        githubLatestReleaseApiUrl = "",
+        totalCheckTimeoutMs = 250L
+      )
+
+      val startNanos = System.nanoTime()
+      val result = channel.checkForUpdate(currentVersionCode = 7, currentVersionName = "1.0.6")
+      val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+
+      assertEquals(UpdateCheckResult.Unavailable, result)
+      assertTrue("Expected fast timeout bypass (< 1500ms) but took ${elapsedMs}ms", elapsedMs < 1_500L)
+    } finally {
+      primaryServer.shutdown()
+    }
+  }
+
+  @Test
+  fun `checkForUpdate uses fallbackManifestUrl mirror when primary returns error or empty android block`() =
+    runTest {
+      val primaryServer = MockWebServer()
+      val mirrorServer = MockWebServer()
+      primaryServer.start()
+      mirrorServer.start()
+      try {
+        // Primary returns incomplete JSON without usable version fields
+        primaryServer.enqueue(
+          MockResponse()
+            .setResponseCode(200)
+            .setBody("""{"schemaVersion": 1, "android": {}}""")
+        )
+        val mirrorApkUrl = mirrorServer.url("/app/m4christ-app-1.1.0.apk").toString()
+        mirrorServer.enqueue(
+          MockResponse()
+            .setResponseCode(200)
+            .setBody(
+              """
+              {
+                "schemaVersion": 1,
+                "android": {
+                  "latestVersionCode": 8,
+                  "latestVersionName": "1.1.0",
+                  "minSupportedVersionCode": 2,
+                  "apkUrl": "$mirrorApkUrl"
+                }
+              }
+              """.trimIndent()
+            )
+        )
+
+        val channel = DirectAppUpdateChannel(
+          okHttpClient = OkHttpClient(),
+          json = json,
+          primaryManifestUrl = primaryServer.url("/app/version.json").toString(),
+          fallbackManifestUrl = mirrorServer.url("/app/version.json").toString(),
+          githubManifestUrl = "",
+          githubLatestReleaseApiUrl = ""
+        )
+
+        val result = channel.checkForUpdate(currentVersionCode = 7, currentVersionName = "1.0.6")
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val update = (result as UpdateCheckResult.UpdateAvailable).update
+        assertEquals(8, update.latestVersionCode)
+        assertEquals("1.1.0", update.latestVersionName)
+        assertEquals(mirrorApkUrl, update.downloadUrl)
+      } finally {
+        primaryServer.shutdown()
+        mirrorServer.shutdown()
       }
     }
 }
