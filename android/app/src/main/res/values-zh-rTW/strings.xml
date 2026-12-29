@@ -149,6 +149,7 @@
     <string name="settings_about_version">應用程式版本：%1$s</string>
     <string name="settings_about_website">官方網站：www.m4christ.net</string>
     <string name="settings_about_open_web">造訪認識基督網站</string>
+    <string name="settings_about_privacy_policy">隱私權政策</string>
     <string name="settings_about_check_update">檢查更新</string>
     <string name="settings_about_checking_update">正在檢查更新…</string>
     <string name="settings_about_new_version_hint">可升級至新版本 v%1$s</string>

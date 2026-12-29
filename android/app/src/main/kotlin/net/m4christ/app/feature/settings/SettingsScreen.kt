@@ -360,6 +360,17 @@ fun SettingsScreenContent(
         ) {
           Text(text = stringResource(R.string.settings_about_open_web))
         }
+        TextButton(
+          onClick = {
+            runCatching {
+              context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.m4christ.net/privacy"))
+              )
+            }
+          }
+        ) {
+          Text(text = stringResource(R.string.settings_about_privacy_policy))
+        }
       }
     }
   }
