@@ -103,8 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${DISPATCH_TOKEN:-}" ]]; then
-            echo "::warning::Repository secret M4CHRIST_V2_DISPATCH_TOKEN is not set in lijamie98/m4christ-apps — skipping automatic cross-repo repository_dispatch. Add a Fine-Grained PAT (scoped to lijamie98/m4christ-v2 with Contents: Read and write) as M4CHRIST_V2_DISPATCH_TOKEN, or trigger sync-android-release.yml manually on lijamie98/m4christ-v2."
-            exit 0
+            echo "::error::Missing repository secret M4CHRIST_V2_DISPATCH_TOKEN (create a Fine-Grained PAT scoped to lijamie98/m4christ-v2 with Contents: Read and write)"
+            exit 1
           fi
 
           payload="$(jq -n \
