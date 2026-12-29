@@ -31,20 +31,22 @@ fun signingProp(propKey: String, envKey: String): String? =
   keystoreProperties.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
     ?: providers.environmentVariable(envKey).orNull?.trim()?.takeIf { it.isNotEmpty() }
 
-val releaseStoreFilePath = signingProp("storeFile", "M4CHRIST_KEYSTORE_FILE")
-val releaseStorePassword = signingProp("storePassword", "M4CHRIST_KEYSTORE_PASSWORD")
-val releaseKeyAlias = signingProp("keyAlias", "M4CHRIST_KEY_ALIAS")
-val releaseKeyPassword = signingProp("keyPassword", "M4CHRIST_KEY_PASSWORD")
-
-val resolvedReleaseStoreFile = releaseStoreFilePath?.let { rawPath ->
+fun resolveKeystorePath(rawPath: String): File {
   val expanded = if (rawPath.startsWith("~/")) {
     "${System.getProperty("user.home")}/${rawPath.removePrefix("~/")}"
   } else {
     rawPath
   }
   val candidate = File(expanded)
-  if (candidate.isAbsolute) candidate else rootProject.file(expanded)
+  return if (candidate.isAbsolute) candidate else rootProject.file(expanded)
 }
+
+val releaseStoreFilePath = signingProp("storeFile", "M4CHRIST_KEYSTORE_FILE")
+val releaseStorePassword = signingProp("storePassword", "M4CHRIST_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "M4CHRIST_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "M4CHRIST_KEY_PASSWORD")
+
+val resolvedReleaseStoreFile = releaseStoreFilePath?.let(::resolveKeystorePath)
 
 val isReleaseSigningConfigured = releaseStoreFilePath != null || keystorePropertiesFile.isFile
 if (isReleaseSigningConfigured) {
@@ -53,6 +55,23 @@ if (isReleaseSigningConfigured) {
   }
   require(!releaseStorePassword.isNullOrEmpty() && !releaseKeyAlias.isNullOrEmpty() && !releaseKeyPassword.isNullOrEmpty()) {
     "Release signing requires storePassword, keyAlias, and keyPassword in android/keystore.properties (or M4CHRIST_KEYSTORE_* env vars)."
+  }
+}
+
+// Google Play App Signing requires an RSA (2048-bit+) upload key; ECDSA is kept for direct-APK upgrade continuity.
+val playUploadStoreFilePath = signingProp("playUploadStoreFile", "M4CHRIST_PLAY_UPLOAD_KEYSTORE_FILE")
+val playUploadStorePassword = signingProp("playUploadStorePassword", "M4CHRIST_PLAY_UPLOAD_KEYSTORE_PASSWORD")
+val playUploadKeyAlias = signingProp("playUploadKeyAlias", "M4CHRIST_PLAY_UPLOAD_KEY_ALIAS")
+val playUploadKeyPassword = signingProp("playUploadKeyPassword", "M4CHRIST_PLAY_UPLOAD_KEY_PASSWORD")
+
+val resolvedPlayUploadStoreFile = playUploadStoreFilePath?.let(::resolveKeystorePath)
+val isPlayUploadSigningConfigured = playUploadStoreFilePath != null
+if (isPlayUploadSigningConfigured) {
+  require(resolvedPlayUploadStoreFile != null && resolvedPlayUploadStoreFile.isFile) {
+    "Play upload signing is configured, but playUploadStoreFile was not found: ${resolvedPlayUploadStoreFile?.absolutePath ?: "<missing playUploadStoreFile>"}"
+  }
+  require(!playUploadStorePassword.isNullOrEmpty() && !playUploadKeyAlias.isNullOrEmpty() && !playUploadKeyPassword.isNullOrEmpty()) {
+    "Play upload signing requires playUploadStorePassword, playUploadKeyAlias, and playUploadKeyPassword in android/keystore.properties (or M4CHRIST_PLAY_UPLOAD_* env vars)."
   }
 }
 
@@ -125,29 +144,6 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  flavorDimensions += "distribution"
-  productFlavors {
-    create("direct") {
-      dimension = "distribution"
-      isDefault = true
-      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
-    }
-    create("play") {
-      dimension = "distribution"
-      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
-    }
-  }
-
-  playConfigs {
-    register("direct") {
-      enabled.set(false)
-    }
-  }
-
-  androidResources {
-    localeFilters += listOf("zh-rCN", "zh-rTW")
-  }
-
   signingConfigs {
     getByName("debug") {
       storeFile = ecdsaDebugKeystoreFile
@@ -172,15 +168,61 @@ android {
         enableV3Signing = true
       }
     }
+    if (isPlayUploadSigningConfigured && resolvedPlayUploadStoreFile != null) {
+      create("playUpload") {
+        storeFile = resolvedPlayUploadStoreFile
+        storeType = "PKCS12"
+        storePassword = playUploadStorePassword
+        keyAlias = playUploadKeyAlias
+        keyPassword = playUploadKeyPassword
+        // Google Play App Bundles (.aab) require V1 JAR signing with an RSA (2048-bit+) upload key
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+      }
+    }
   }
 
-  buildTypes {
-    release {
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("direct") {
+      dimension = "distribution"
+      isDefault = true
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
       if (isReleaseSigningConfigured) {
         signingConfig = signingConfigs.getByName("release")
       } else if (useDebugSigningForRelease) {
         signingConfig = signingConfigs.getByName("debug")
       }
+    }
+    create("play") {
+      dimension = "distribution"
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+      if (isPlayUploadSigningConfigured) {
+        signingConfig = signingConfigs.getByName("playUpload")
+      } else if (isReleaseSigningConfigured) {
+        signingConfig = signingConfigs.getByName("release")
+      } else if (useDebugSigningForRelease) {
+        signingConfig = signingConfigs.getByName("debug")
+      }
+    }
+  }
+
+  playConfigs {
+    register("direct") {
+      enabled.set(false)
+    }
+  }
+
+  androidResources {
+    localeFilters += listOf("zh-rCN", "zh-rTW")
+  }
+
+  buildTypes {
+    getByName("debug") {
+      signingConfig = signingConfigs.getByName("debug")
+    }
+    release {
       // Enabled for ~$200 USD budget phone APK size & startup optimization
       isMinifyEnabled = true
       isShrinkResources = true
